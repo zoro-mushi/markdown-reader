@@ -2,7 +2,9 @@
 
 直接阅读本地 Markdown 文件夹。保存源文件后自动更新页面，无需逐篇生成 HTML。
 
-当前发行基线：**v0.1.0**（2026-09-11）。这是一个面向个人知识库和朋友试用的本地优先版本。
+当前修订基线：**v0.1.1**（2026-09-11）。上一版本 **v0.1.0** 已发布；这是一个面向个人知识库和朋友试用的本地优先版本。
+
+项目地址：[GitHub](https://github.com/zoro-mushi/markdown-reader)。
 
 ## 主要能力
 
@@ -14,9 +16,16 @@
 
 ## 启动
 
+首次使用可以从 GitHub 克隆项目：
+
+~~~~powershell
+git clone https://github.com/zoro-mushi/markdown-reader.git
+cd markdown-reader
+~~~~
+
 ### Windows
 
-当前机器已安装项目依赖时，双击 start.cmd，浏览器会自动打开 http://127.0.0.1:4318。运行期间保留启动窗口；关闭窗口或按 Ctrl+C 停止服务。
+当前机器已安装项目依赖时，双击 `start.cmd`，浏览器会自动打开 `http://127.0.0.1:4318`。运行期间保留启动窗口；关闭窗口或按 `Ctrl+C` 停止服务。
 
 首次在另一台机器运行时，需要 Node.js 22 或更新版本，然后在项目目录执行：
 
@@ -25,7 +34,7 @@ npm.cmd ci
 npm.cmd start
 ~~~~
 
-也可以直接运行 npm.cmd run serve，只启动服务而不自动打开浏览器。
+也可以直接运行 `npm.cmd run serve`，只启动服务而不自动打开浏览器。
 
 macOS、Linux 或其他终端环境可使用：
 
@@ -76,6 +85,7 @@ lib/            文档库、文件扫描和 Markdown 渲染
 public/         阅读器界面、交互和样式
 examples/       可直接添加的示例文档
 tests/          Node 自动测试
+.github/        GitHub Actions 自动测试
 SPEC.md         当前版本范围与实现约束
 CHANGELOG.md    版本更新记录
 RELEASE.md      发布前检查清单
@@ -90,7 +100,7 @@ RELEASE.md      发布前检查清单
 1. .reader-data、output、node_modules 和测试临时目录没有进入 Git。
 2. 依赖安装后自动测试通过，并在一台干净环境完成一次启动和添加示例目录。
 3. README 中的仓库地址、许可证、版本号和变更记录与实际发布内容一致。
-4. 发布首版后使用固定版本标签且不重复移动已有标签，例如 v0.1.0，后续修复再递增版本号。
+4. 发布后使用固定版本标签且不重复移动已有标签；本次修订使用 v0.1.1，后续修复再递增版本号。
 
 ## 开发与验证
 

@@ -8,7 +8,7 @@ if errorlevel 1 (
   exit /b 1
 )
 if not exist node_modules\markdown-it\package.json (
-  echo Run npm install in this folder first.
+  echo Run npm ci in this folder first.
   pause
   exit /b 1
 )
