@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { once } from 'node:events';
+import { Library, isInside } from '../lib/library.js';
+import { renderMarkdown } from '../lib/markdown.js';
+import { createReader } from '../server.js';
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'markdown-reader-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const notes = path.join(root, 'notes');
+  await fs.mkdir(path.join(notes, 'sub'), { recursive: true });
+  await fs.writeFile(path.join(notes, 'main.md'), '# 主文档\n\n正文\n\n[其他](./sub/other.md#章节)\n\n![图片](./sub/picture.svg)');
+  await fs.writeFile(path.join(notes, 'sub', 'other.md'), '# 章节\n\n内容');
+  await fs.writeFile(path.join(notes, 'sub', 'picture.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  return { root, notes, dataDir: path.join(root, 'state') };
+}
+
+test('Markdown preserves structure, escapes HTML and produces unique heading anchors', () => {
+  const output = renderMarkdown('---\ntitle: 自定义标题\n---\n# 标题\n\n## 标题\n\n## 标题-1\n\n<script>alert(1)</script>\n\n|a|b|\n|-|-|\n|1|2|\n\n- [x] 完成\n\n```js\nconsole.log("a");\n```\n\n```mermaid\ngraph LR\nA-->B\n```', 'fallback');
+  assert.equal(output.title, '自定义标题');
+  assert.equal(new Set(output.headings.map(h => h.id)).size, 3);
+  assert.match(output.html, /&lt;script&gt;/);
+  assert.doesNotMatch(output.html, /<script>/);
+  assert.match(output.html, /<table(?:\s[^>]*)?>/);
+  assert.match(output.html, /type="checkbox"/);
+  assert.match(output.html, /data-mermaid=/);
+  assert.match(output.html, /class="diagram-viewport"/);
+  assert.match(output.html, /data-diagram-action="zoom-in"/);
+  assert.match(output.html, /data-diagram-action="expand"/);
+  assert.match(output.html, /copy-code/);
+  assert.doesNotMatch(output.html, /title: 自定义标题/);
+});
+
+test('Library discovers subdirectories, resolves links and notices external edits and renames', async t => {
+  const fixtureData = await fixture(t);
+  const { notes, dataDir } = fixtureData;
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  assert.equal(library.files.size, 2);
+  await library.addRoot(notes);
+  assert.equal(library.state.roots.length, 1);
+  const main = [...library.files.values()].find(f => f.name === 'main.md');
+  const other = [...library.files.values()].find(f => f.name === 'other.md');
+  const original = await library.document(main.id);
+  assert.match(original.html, new RegExp(`doc=${other.id}`));
+  assert.match(original.html, /\/api\/asset\?/);
+  const progress = { id: main.id, anchor: '主文档', quote: '正文', offset: -22, ratio: 0.4 };
+  await library.progress(progress);
+  await library.preferences({ mode: 'dark', accent: 'purple', fontSize: 20 });
+  await fs.writeFile(main.path, '# 主文档\n\n更新后的文字');
+  await library.scan();
+  assert.match((await library.document(main.id)).html, /更新后的文字/);
+  assert.notEqual((await library.document(main.id)).fingerprint, original.fingerprint);
+  await fs.rename(main.path, path.join(notes, 'renamed.md'));
+  await library.scan();
+  assert.equal(library.files.get(main.id).name, 'renamed.md');
+  assert.equal(library.state.progress[main.id].quote, '正文');
+  const restarted = await new Library(dataDir).init();
+  assert.equal(restarted.state.lastDocument, main.id);
+  assert.equal(restarted.state.preferences.accent, 'purple');
+  assert.equal(restarted.state.progress[main.id].ratio, 0.4);
+  await fs.rm(path.join(notes, 'renamed.md'));
+  await restarted.scan();
+  await assert.rejects(() => restarted.document(main.id), /移走|不可访问/);
+});
+
+test('Library rejects traversal, non-image files, invalid preferences and unreadable persisted state', async t => {
+  const { root, notes, dataDir } = await fixture(t);
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  const main = [...library.files.values()].find(f => f.name === 'main.md');
+  await fs.writeFile(path.join(root, 'outside.png'), 'private');
+  await assert.rejects(() => library.asset(main.id, '../outside.png'), /不在/);
+  await assert.rejects(() => library.asset(main.id, 'main.md'), /仅允许/);
+  assert.equal(isInside(notes, `${notes}-outside/file.md`), false);
+  await assert.rejects(() => library.preferences({ mode: 'dark', accent: 'green', fontSize: 18 }), /无效/);
+  await fs.writeFile(path.join(dataDir, 'state.json'), 'broken');
+  await assert.rejects(() => new Library(dataDir).init(), /无法读取/);
+});
+
+test('HTTP serves reader and local Mermaid, authenticates writes and blocks foreign origins', async t => {
+  const { notes, dataDir } = await fixture(t);
+  const { server } = await createReader({ dataDir });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const bootstrap = await (await fetch(`${origin}/api/bootstrap`)).json();
+  assert.ok(bootstrap.token);
+  assert.equal((await fetch(`${origin}/`)).status, 200);
+  assert.equal((await fetch(`${origin}/vendor/mermaid/mermaid.esm.min.mjs`)).status, 200);
+  assert.equal((await fetch(`${origin}/api/bootstrap`, { headers: { Origin: 'https://example.com' } })).status, 403);
+  assert.equal((await fetch(`${origin}/api/roots`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: notes }) })).status, 403);
+  const post = (route, values) => fetch(`${origin}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reader-Token': bootstrap.token }, body: JSON.stringify(values) });
+  assert.equal((await post('roots', { path: notes })).status, 200);
+  const listing = await (await fetch(`${origin}/api/library`)).json();
+  assert.equal(listing.files.length, 2);
+  const doc = await (await fetch(`${origin}/api/document?id=${listing.files[0].id}`)).json();
+  assert.ok(doc.html);
+  assert.equal((await post('preferences', { mode: 'dark', accent: 'amber', fontSize: 20 })).status, 200);
+  assert.equal((await (await fetch(`${origin}/api/bootstrap`)).json()).preferences.accent, 'amber');
+  assert.equal((await post('hidden', { hidden: [listing.files[0].id] })).status, 200);
+  const hiddenListing = await (await fetch(`${origin}/api/library`)).json();
+  assert.deepEqual(hiddenListing.hiddenFiles, [listing.files[0].id]);
+  assert.equal((await post('roots/remove', { id: hiddenListing.roots[0].id })).status, 200);
+  const emptyListing = await (await fetch(`${origin}/api/library`)).json();
+  assert.equal(emptyListing.roots.length, 0);
+  assert.equal(emptyListing.files.length, 0);
+});
+
+test('Library manages hidden files and removes registered roots cleanly', async t => {
+  const { notes, dataDir } = await fixture(t);
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  const file = [...library.files.values()][0];
+  await library.updateHidden([file.id]);
+  assert.deepEqual(library.snapshot().hiddenFiles, [file.id]);
+  await assert.rejects(() => library.updateHidden('invalid'), /隐藏列表格式无效/);
+  await assert.rejects(() => library.removeRoot(123), /缺少文件夹 ID/);
+  await assert.rejects(() => library.removeRoot('non-existent-id'), /未找到该文件夹/);
+  await library.removeRoot(library.state.roots[0].id);
+  assert.equal(library.state.roots.length, 0);
+  assert.equal(library.files.size, 0);
+});

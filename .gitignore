@@ -1,0 +1,5 @@
+node_modules/
+.reader-data/
+output/
+.playwright-cli/
+*.log

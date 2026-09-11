@@ -1,0 +1,1506 @@
+const $ = selector => document.querySelector(selector);
+const pane = $('#reading-pane');
+const article = $('#article');
+const model = {
+  token: '',
+  files: [],
+  roots: [],
+  hiddenFiles: [],
+  current: null,
+  preferences: { mode: 'light', accent: 'blue', fontSize: 18 },
+  loading: false,
+  matches: [],
+  matchIndex: -1,
+  libraryKey: '',
+  loadSequence: 0,
+  sortOrder: localStorage.getItem('moye_sort_order') || 'name-asc',
+  collapsedFolders: new Set(JSON.parse(localStorage.getItem('moye_collapsed_folders') || '[]')),
+  annotations: [],
+  clozes: [],
+  pendingSelection: null,
+  editingAnnotationId: null,
+  editingClozeId: null,
+  review: { active: false, queue: [], index: 0, revealed: new Set() }
+};
+let toastTimer, progressTimer, preferenceTimer, findTimer, selectionTimer;
+let restoring = false;
+let mermaidPromise;
+let diagramControllers = [];
+let expandedDiagram = null;
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+
+function saveCollapsedFolders() {
+  localStorage.setItem('moye_collapsed_folders', JSON.stringify([...model.collapsedFolders]));
+}
+
+function activeDialog() {
+  return [...document.querySelectorAll('dialog[open]')].at(-1) || null;
+}
+function dialogFeedback(dialog) {
+  let feedback = dialog.querySelector('.dialog-feedback');
+  if (!feedback) {
+    feedback = element('div', 'dialog-feedback');
+    feedback.setAttribute('role', 'status');
+    dialog.append(feedback);
+  }
+  return feedback;
+}
+function dismissToast() {
+  clearTimeout(toastTimer);
+  $('#toast').hidden = true;
+  document.querySelectorAll('.dialog-feedback').forEach(feedback => { feedback.hidden = true; });
+}
+function toast(message, action) {
+  const dialog = activeDialog();
+  dismissToast();
+  const el = dialog ? dialogFeedback(dialog) : $('#toast');
+  el.replaceChildren();
+  el.append(element('span', '', message));
+  if (action && action.text && action.onClick) {
+    const btn = element('button', 'toast-action', action.text);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      el.hidden = true;
+      action.onClick();
+    });
+    el.append(btn);
+  }
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5000 : 3500);
+}
+let confirmationResolve = null;
+function confirmInApp(message, { title = '确认操作', confirmText = '确定' } = {}) {
+  const dialog = $('#confirm-dialog');
+  if (dialog.open) return Promise.resolve(false);
+  $('#confirm-title').textContent = title;
+  $('#confirm-message').textContent = message;
+  $('#confirm-accept').textContent = confirmText;
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    confirmationResolve = resolve;
+    dialog.showModal();
+    $('#confirm-accept').focus();
+  });
+}
+async function api(route, values) {
+  const response = await fetch(`/api/${route}`, values === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reader-Token': model.token }, body: JSON.stringify(values), keepalive: true });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || '本地服务暂时不可用');
+  return result;
+}
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const iconPaths = {
+  chevron: ['M6 9l6 6 6-6'],
+  folderClosed: ['M3.5 5.5h6l2 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1.5 1.5 0 0 1 1.5-1.5Z'],
+  folderOpen: ['M3 7.5h6l2 2h9.4a1 1 0 0 1 .96 1.29l-2.2 7.2H3.4a1.4 1.4 0 0 1-1.34-1.82L3 7.5Z'],
+  file: ['M6 3.5h8l4 4v13H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z', 'M14 3.5v4h4']
+};
+function svgIcon(name, className = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('ui-icon');
+  if (className) svg.classList.add(...className.split(/\s+/).filter(Boolean));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const d of iconPaths[name] || []) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+function applyPreferences() {
+  const { mode, accent, fontSize } = model.preferences;
+  document.documentElement.dataset.mode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
+  document.documentElement.dataset.accent = accent;
+  document.documentElement.style.setProperty('--body-size', `${fontSize}px`);
+  $('#font-size').value = fontSize;
+  $('#font-label').textContent = `${fontSize} px`;
+  document.querySelectorAll('#mode-choices button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+  document.querySelectorAll('.swatches button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.accent === accent)));
+}
+function updatePreferences(values) {
+  Object.assign(model.preferences, values);
+  applyPreferences();
+  clearTimeout(preferenceTimer);
+  preferenceTimer = setTimeout(async () => {
+    try { await api('preferences', model.preferences); $('#appearance-error').textContent = ''; }
+    catch (error) { $('#appearance-error').textContent = `保存失败：${error.message}`; }
+  }, 150);
+}
+systemTheme.addEventListener('change', applyPreferences);
+$('#mode-choices').addEventListener('click', event => { const button = event.target.closest('[data-mode]'); if (button) updatePreferences({ mode: button.dataset.mode }); });
+$('.swatches').addEventListener('click', event => { const button = event.target.closest('[data-accent]'); if (button) updatePreferences({ accent: button.dataset.accent }); });
+$('#font-size').addEventListener('input', event => updatePreferences({ fontSize: Number(event.target.value) }));
+$('#appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
+document.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+$('#confirm-cancel').addEventListener('click', () => $('#confirm-dialog').close('cancel'));
+$('#confirm-accept').addEventListener('click', () => $('#confirm-dialog').close('confirm'));
+$('#confirm-dialog').addEventListener('close', () => {
+  const resolve = confirmationResolve;
+  confirmationResolve = null;
+  const accepted = $('#confirm-dialog').returnValue === 'confirm';
+  $('#confirm-dialog').returnValue = '';
+  resolve?.(accepted);
+});
+const annotationColors = new Set(['yellow', 'green', 'red']);
+const annotationColorLabels = { yellow: '黄色', green: '绿色', red: '红色' };
+function recordStorageKey(kind, id) { return `moye_${kind}:${id}`; }
+function displayQuote(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
+function stripRecordRuntime(record) {
+  const copy = { ...record };
+  delete copy.__resolved;
+  return copy;
+}
+function loadRecordSet(kind, id) {
+  try {
+    const raw = localStorage.getItem(recordStorageKey(kind, id));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    const property = kind === 'annotations' ? 'annotations' : 'clozes';
+    const records = Array.isArray(parsed) ? parsed : parsed && parsed[property];
+    if (!Array.isArray(records)) return [];
+    return records.filter(record => record && typeof record.id === 'string' && typeof record.quote === 'string' && record.quote.trim() && record.quote.length <= 5000).map(record => ({
+      ...record,
+      color: kind === 'annotations' && annotationColors.has(record.color) ? record.color : 'yellow',
+      note: kind === 'annotations' && typeof record.note === 'string' ? record.note.slice(0, 2000) : '',
+      hint: kind === 'clozes' && typeof record.hint === 'string' ? record.hint.slice(0, 500) : '',
+      grade: kind === 'clozes' && ['remembered', 'uncertain', 'forgotten'].includes(record.grade) ? record.grade : ''
+    }));
+  } catch {
+    return [];
+  }
+}
+function persistRecordSet(kind, records) {
+  if (!model.current) return false;
+  try {
+    localStorage.setItem(recordStorageKey(kind, model.current.id), JSON.stringify(records.map(stripRecordRuntime)));
+    return true;
+  } catch {
+    toast(`浏览器未能保存${kind === 'annotations' ? '标注' : '挖空'}，请检查本地存储空间`);
+    return false;
+  }
+}
+function loadReadingRecords(id) {
+  model.annotations = loadRecordSet('annotations', id);
+  model.clozes = loadRecordSet('clozes', id);
+  updateReadingCounts();
+}
+function updateReadingCounts() {
+  const annotationCount = model.annotations.length;
+  const clozeCount = model.clozes.length;
+  $('#annotation-count').textContent = String(annotationCount);
+  $('#annotation-dialog-count').textContent = `${annotationCount} 条`;
+  $('#cloze-count').textContent = String(clozeCount);
+  $('#cloze-dialog-count').textContent = `${clozeCount} 条`;
+}
+function elementForNode(node) { return node && node.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement; }
+function headingIdForBlock(block) {
+  let active = '';
+  for (const heading of article.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+    if (heading.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) active = heading.id;
+  }
+  return active;
+}
+function selectionAnchor(range) {
+  if (!range || range.collapsed || !article.contains(range.commonAncestorContainer)) return null;
+  const startElement = elementForNode(range.startContainer);
+  const endElement = elementForNode(range.endContainer);
+  if (!startElement || !endElement || !article.contains(startElement) || !article.contains(endElement)) return null;
+  const startBlock = startElement.closest('[data-block]');
+  const endBlock = endElement.closest('[data-block]');
+  if (!startBlock || startBlock !== endBlock || startBlock.closest('.diagram,.code-block') || /^H[1-6]$/.test(startBlock.tagName)) return null;
+  const forbidden = 'a,code,button,input,textarea,select,.diagram,.cloze-answer,.cloze-gap';
+  if (startElement.closest(forbidden) || endElement.closest(forbidden)) return null;
+  const fragment = range.cloneContents();
+  if (fragment.querySelector?.(forbidden)) return null;
+  if (startBlock.tagName === 'TABLE' && (startElement.closest('td,th') !== endElement.closest('td,th'))) return null;
+  const before = document.createRange();
+  before.selectNodeContents(startBlock);
+  before.setEnd(range.startContainer, range.startOffset);
+  const through = document.createRange();
+  through.selectNodeContents(startBlock);
+  through.setEnd(range.endContainer, range.endOffset);
+  const startOffset = before.toString().length;
+  const endOffset = through.toString().length;
+  const blockText = startBlock.textContent || '';
+  const quote = blockText.slice(startOffset, endOffset);
+  if (!quote.trim() || quote.length > 5000) return null;
+  return {
+    quote,
+    prefix: blockText.slice(Math.max(0, startOffset - 64), startOffset),
+    suffix: blockText.slice(endOffset, endOffset + 64),
+    headingId: headingIdForBlock(startBlock),
+    blockTag: startBlock.tagName.toLowerCase(),
+    blockIndex: startBlock.dataset.block || '',
+    startOffset,
+    endOffset
+  };
+}
+function textNodeEntries(block) {
+  const entries = [];
+  let offset = 0;
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('a,code,button,input,textarea,select,.diagram')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  let node = walker.nextNode();
+  while (node) {
+    const length = node.nodeValue?.length || 0;
+    entries.push({ node, start: offset, end: offset + length });
+    offset += length;
+    node = walker.nextNode();
+  }
+  return entries;
+}
+function candidateBlocks(record) {
+  const blocks = [...article.querySelectorAll('[data-block]')].filter(block => !block.closest('.diagram,.code-block'));
+  return blocks.sort((a, b) => {
+    const aPreferred = String(a.dataset.block) === String(record.blockIndex) && a.tagName.toLowerCase() === record.blockTag;
+    const bPreferred = String(b.dataset.block) === String(record.blockIndex) && b.tagName.toLowerCase() === record.blockTag;
+    return Number(bPreferred) - Number(aPreferred);
+  });
+}
+function locateRecord(record) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const block of candidateBlocks(record)) {
+    const entries = textNodeEntries(block);
+    const text = entries.map(entry => entry.node.nodeValue || '').join('');
+    let offset = text.indexOf(record.quote);
+    while (offset >= 0) {
+      let score = 0;
+      if (String(block.dataset.block) === String(record.blockIndex)) score += 20;
+      if (block.tagName.toLowerCase() === record.blockTag) score += 3;
+      if (record.headingId && headingIdForBlock(block) === record.headingId) score += 5;
+      if (record.prefix && text.slice(Math.max(0, offset - record.prefix.length), offset) === record.prefix) score += 12;
+      if (record.suffix && text.slice(offset + record.quote.length, offset + record.quote.length + record.suffix.length) === record.suffix) score += 12;
+      if (Number.isFinite(record.startOffset)) score -= Math.min(3, Math.abs(record.startOffset - offset) / 1000);
+      if (!best || score > bestScore) {
+        best = { block, entries, start: offset, end: offset + record.quote.length };
+        bestScore = score;
+      }
+      offset = text.indexOf(record.quote, offset + Math.max(1, record.quote.length));
+    }
+  }
+  return best;
+}
+function wrapMatch(match, createMark) {
+  const marks = [];
+  const entries = match.entries.filter(entry => entry.end > match.start && entry.start < match.end).reverse();
+  for (const entry of entries) {
+    const start = Math.max(0, match.start - entry.start);
+    const end = Math.min(entry.end - entry.start, match.end - entry.start);
+    if (start >= end || !entry.node.isConnected) continue;
+    const range = document.createRange();
+    range.setStart(entry.node, start);
+    range.setEnd(entry.node, end);
+    const mark = createMark(entry.node.nodeValue?.slice(start, end) || '');
+    try {
+      range.surroundContents(mark);
+      if (mark.classList.contains('cloze-gap')) mark.textContent = mark.dataset.clozeLabel || '';
+      marks.push(mark);
+    } catch { /* The text node boundary was changed by an overlapping mark. */ }
+  }
+  return marks;
+}
+function clearReadingDecorations() {
+  const selectors = ['.annotation-highlight', '.cloze-answer', '.cloze-gap'];
+  for (const selector of selectors) {
+    const parents = new Set();
+    for (const mark of [...article.querySelectorAll(selector)]) {
+      const parent = mark.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      const text = mark.classList.contains('cloze-gap') ? mark.dataset.answer || '' : mark.textContent || '';
+      mark.replaceWith(document.createTextNode(text));
+    }
+    parents.forEach(parent => parent.normalize());
+  }
+}
+function createAnnotationRecord(anchor, color, note = '') {
+  const now = new Date().toISOString();
+  return { id: `annotation-${crypto.randomUUID()}`, quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix, headingId: anchor.headingId, blockTag: anchor.blockTag, blockIndex: anchor.blockIndex, startOffset: anchor.startOffset, endOffset: anchor.endOffset, color, note: note.slice(0, 2000), createdAt: now, updatedAt: now, sourceFingerprint: model.current?.fingerprint || '' };
+}
+function createClozeRecord(anchor, hint = '') {
+  const now = new Date().toISOString();
+  return { id: `cloze-${crypto.randomUUID()}`, quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix, headingId: anchor.headingId, blockTag: anchor.blockTag, blockIndex: anchor.blockIndex, startOffset: anchor.startOffset, endOffset: anchor.endOffset, hint: hint.slice(0, 500), grade: '', createdAt: now, updatedAt: now, sourceFingerprint: model.current?.fingerprint || '' };
+}
+function applyReadingRecord(record, type, occupiedByBlock) {
+  const match = locateRecord(record);
+  if (!match) { record.__resolved = false; return; }
+  const occupied = occupiedByBlock.get(match.block) || [];
+  if (occupied.some(range => match.start < range.end && match.end > range.start)) { record.__resolved = false; return; }
+  const marks = wrapMatch(match, segment => {
+    if (type === 'annotation') {
+      const mark = element('mark', `annotation-highlight annotation-${record.color}`);
+      mark.dataset.annotationId = record.id;
+      mark.dataset.annotationColor = record.color;
+      mark.tabIndex = 0;
+      mark.setAttribute('role', 'button');
+      mark.setAttribute('aria-label', `打开批注：${displayQuote(record.quote).slice(0, 60)}`);
+      return mark;
+    }
+    if (!model.review.active) {
+      const gap = element('span', 'cloze-gap cloze-gap-static', '挖空');
+      gap.dataset.clozeId = record.id;
+      gap.dataset.answer = segment;
+      gap.dataset.clozeLabel = '挖空';
+      gap.setAttribute('aria-label', '挖空内容，进入回忆模式后揭晓');
+      return gap;
+    }
+    if (model.review.revealed.has(record.id)) {
+      const answer = element('span', 'cloze-answer');
+      answer.dataset.clozeId = record.id;
+      return answer;
+    }
+    const label = record.hint ? `提示：${record.hint}` : '点击揭晓';
+    const gap = element('button', `cloze-gap${model.review.queue[model.review.index] === record.id ? ' is-current' : ''}`, label);
+    gap.type = 'button';
+    gap.dataset.clozeId = record.id;
+    gap.dataset.answer = segment;
+    gap.dataset.clozeLabel = label;
+    gap.setAttribute('aria-label', record.hint ? `揭晓挖空，提示：${record.hint}` : '揭晓挖空');
+    return gap;
+  });
+  record.__resolved = marks.length > 0;
+  if (record.__resolved) occupied.push({ start: match.start, end: match.end });
+  occupiedByBlock.set(match.block, occupied);
+}
+function renderReadingDecorations() {
+  if (!model.current) { updateReadingCounts(); return; }
+  const searchWasOpen = !$('#find-bar').hidden;
+  if (searchWasOpen) clearMatches();
+  clearReadingDecorations();
+  const occupiedByBlock = new Map();
+  model.annotations.forEach(record => applyReadingRecord(record, 'annotation', occupiedByBlock));
+  model.clozes.forEach(record => applyReadingRecord(record, 'cloze', occupiedByBlock));
+  updateReadingCounts();
+  if ($('#annotation-dialog').open) renderAnnotationList();
+  if ($('#cloze-dialog').open) renderClozeList();
+  if (searchWasOpen) searchDocument();
+}
+function formatRecordDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '未知时间' : date.toLocaleDateString('zh-CN');
+}
+function recordMarks(id, selector) {
+  return [...article.querySelectorAll(selector)].filter(mark => mark.dataset.annotationId === id || mark.dataset.clozeId === id);
+}
+function jumpToRecord(record, selector) {
+  const marks = recordMarks(record.id, selector);
+  if (!marks.length) { toast('这条记录暂时无法在当前正文中定位'); return; }
+  marks[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  marks.forEach(mark => mark.classList.add('is-targeted'));
+  setTimeout(() => marks.forEach(mark => mark.classList.remove('is-targeted')), 1600);
+}
+function renderAnnotationList() {
+  const list = $('#annotation-list');
+  list.replaceChildren();
+  updateReadingCounts();
+  const filter = $('#annotation-filter').value;
+  const records = model.annotations.filter(record => filter === 'all' || (filter === 'unresolved' ? !record.__resolved : record.color === filter));
+  if (!records.length) {
+    list.append(element('li', 'annotation-empty', model.annotations.length ? '当前筛选条件下没有标注' : '选择正文文字后即可添加高亮或批注'));
+    return;
+  }
+  for (const record of records) {
+    const item = element('li', `annotation-card${record.__resolved ? '' : ' is-unresolved'}`);
+    item.dataset.annotationId = record.id;
+    item.dataset.color = record.color;
+    const quote = element('button', 'annotation-card-quote', `“${displayQuote(record.quote)}”`);
+    quote.type = 'button';
+    quote.addEventListener('click', () => jumpToRecord(record, '.annotation-highlight'));
+    const note = element('p', 'annotation-card-note', record.note || '仅高亮');
+    const meta = element('p', 'annotation-card-meta', `${record.__resolved ? '已定位' : '待修复'} · ${annotationColorLabels[record.color]} · ${formatRecordDate(record.updatedAt)}`);
+    const actions = element('div', 'annotation-card-actions');
+    const jump = element('button', 'annotation-card-action', '跳转');
+    const edit = element('button', 'annotation-card-action', '编辑');
+    const remove = element('button', 'annotation-card-action', '删除');
+    jump.type = edit.type = remove.type = 'button';
+    jump.addEventListener('click', () => jumpToRecord(record, '.annotation-highlight'));
+    edit.addEventListener('click', () => openAnnotationEditor(record));
+    remove.addEventListener('click', async () => {
+      if (!await confirmInApp('删除后无法从当前浏览器恢复这条标注。', { title: '删除标注', confirmText: '删除' })) return;
+      model.annotations = model.annotations.filter(itemValue => itemValue.id !== record.id);
+      persistRecordSet('annotations', model.annotations);
+      renderReadingDecorations();
+      renderAnnotationList();
+      toast('标注已删除');
+    });
+    actions.append(jump, edit, remove);
+    item.append(quote, note, meta, actions);
+    list.append(item);
+  }
+}
+function renderClozeList() {
+  const list = $('#cloze-list');
+  list.replaceChildren();
+  updateReadingCounts();
+  if (!model.clozes.length) {
+    list.append(element('li', 'cloze-empty', '选择正文中的关键概念、条件或步骤，再点击“挖空”。'));
+    return;
+  }
+  for (const record of model.clozes) {
+    const item = element('li', `cloze-card${record.__resolved ? '' : ' is-unresolved'}`);
+    item.dataset.clozeId = record.id;
+    const quoteLength = Array.from(record.quote || '').length;
+    const quote = element('button', 'cloze-card-quote', `挖空内容（${quoteLength} 字）`);
+   quote.type = 'button';
+    quote.setAttribute('aria-label', '跳转到这条挖空在正文中的位置');
+    quote.title = '点击跳转到正文中的挖空位置';
+   quote.addEventListener('click', () => jumpToRecord(record, '.cloze-answer,.cloze-gap'));
+    const hint = element('p', 'cloze-card-hint', record.hint ? `提示：${record.hint}` : '没有提示');
+    const grade = element('p', 'cloze-card-meta', `${record.__resolved ? '已定位' : '待修复'} · ${record.grade ? ({ remembered: '已记住', uncertain: '不确定', forgotten: '忘记' }[record.grade]) : '未复习'} · ${formatRecordDate(record.updatedAt)}`);
+    const actions = element('div', 'cloze-card-actions');
+    const jump = element('button', 'annotation-card-action', '跳转');
+    const edit = element('button', 'annotation-card-action', '提示');
+    const remove = element('button', 'annotation-card-action', '删除');
+    jump.type = edit.type = remove.type = 'button';
+    jump.addEventListener('click', () => jumpToRecord(record, '.cloze-answer,.cloze-gap'));
+    edit.addEventListener('click', () => openClozeEditor(record));
+    remove.addEventListener('click', async () => {
+      if (!await confirmInApp('删除后无法从当前浏览器恢复这条挖空。', { title: '删除挖空', confirmText: '删除' })) return;
+      model.clozes = model.clozes.filter(itemValue => itemValue.id !== record.id);
+      persistRecordSet('clozes', model.clozes);
+      renderReadingDecorations();
+      renderClozeList();
+      toast('挖空已删除');
+    });
+    actions.append(jump, edit, remove);
+    item.append(quote, hint, grade, actions);
+    list.append(item);
+  }
+}
+function setAnnotationEditorColor(color) {
+  const selected = annotationColors.has(color) ? color : 'yellow';
+  document.querySelectorAll('[data-annotation-color]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.annotationColor === selected)));
+  $('#annotation-form').dataset.color = selected;
+}
+function closeAnnotationEditor() {
+  $('#annotation-form').hidden = true;
+  $('#annotation-list').hidden = false;
+  $('#annotation-error').textContent = '';
+  model.pendingSelection = null;
+  model.editingAnnotationId = null;
+}
+function openAnnotationEditor(record = null, anchor = null) {
+  if (!model.current) { toast('请先打开一篇文档'); return; }
+  hideSelectionToolbar(false);
+  dismissToast();
+  model.editingAnnotationId = record?.id || null;
+  model.pendingSelection = anchor;
+  $('#annotation-error').textContent = '';
+  $('#annotation-list').hidden = true;
+  $('#annotation-form').hidden = false;
+  $('#annotation-quote').textContent = displayQuote(record?.quote || anchor?.quote || '');
+  $('#annotation-note').value = record?.note || '';
+  setAnnotationEditorColor(record?.color || 'yellow');
+  const dialog = $('#annotation-dialog');
+  if (!dialog.open) dialog.showModal();
+  $('#annotation-note').focus();
+}
+function openAnnotationDialog() {
+  if (!model.current) { toast('请先打开一篇文档'); return; }
+  if (model.review.active) return;
+  hideSelectionToolbar();
+  dismissToast();
+  closeAnnotationEditor();
+  renderAnnotationList();
+  $('#annotation-dialog').showModal();
+}
+function saveAnnotation() {
+  if (!model.current) return;
+  const note = $('#annotation-note').value.trim();
+  const color = $('#annotation-form').dataset.color || 'yellow';
+  if (model.editingAnnotationId) {
+    const record = model.annotations.find(item => item.id === model.editingAnnotationId);
+    if (record) { record.note = note; record.color = color; record.updatedAt = new Date().toISOString(); }
+  } else if (model.pendingSelection) {
+    if (model.annotations.length >= 10000) { $('#annotation-error').textContent = '标注数量已达到 10,000 条上限'; return; }
+    model.annotations.push(createAnnotationRecord(model.pendingSelection, color, note));
+  } else {
+    $('#annotation-error').textContent = '请先从正文中选择文字';
+    return;
+  }
+  persistRecordSet('annotations', model.annotations);
+  closeAnnotationEditor();
+  renderReadingDecorations();
+  renderAnnotationList();
+  toast('标注已保存');
+}
+function openClozeEditor(record = null, anchor = null) {
+  if (!model.current) { toast('请先打开一篇文档'); return; }
+  hideSelectionToolbar(false);
+  dismissToast();
+  model.editingClozeId = record?.id || null;
+  model.pendingSelection = anchor;
+  $('#cloze-error').textContent = '';
+  $('#cloze-list').hidden = true;
+  $('#cloze-form').hidden = false;
+  $('#cloze-quote').textContent = displayQuote(record?.quote || anchor?.quote || '');
+  $('#cloze-hint').value = record?.hint || '';
+  const dialog = $('#cloze-dialog');
+  if (!dialog.open) dialog.showModal();
+  $('#cloze-hint').focus();
+}
+function closeClozeEditor() {
+  $('#cloze-form').hidden = true;
+  $('#cloze-list').hidden = false;
+  $('#cloze-error').textContent = '';
+  model.pendingSelection = null;
+  model.editingClozeId = null;
+}
+function openClozeDialog() {
+  if (!model.current) { toast('请先打开一篇文档'); return; }
+  if (model.review.active) { stopClozeReview(); return; }
+  hideSelectionToolbar();
+  dismissToast();
+  closeClozeEditor();
+  renderClozeList();
+  $('#cloze-dialog').showModal();
+}
+function saveCloze() {
+  if (!model.current) return;
+  const hint = $('#cloze-hint').value.trim();
+  if (model.editingClozeId) {
+    const record = model.clozes.find(item => item.id === model.editingClozeId);
+    if (record) { record.hint = hint; record.updatedAt = new Date().toISOString(); }
+  } else if (model.pendingSelection) {
+    if (model.clozes.length >= 10000) { $('#cloze-error').textContent = '挖空数量已达到 10,000 条上限'; return; }
+    model.clozes.push(createClozeRecord(model.pendingSelection, hint));
+  } else {
+    $('#cloze-error').textContent = '请先从正文中选择文字';
+    return;
+  }
+  persistRecordSet('clozes', model.clozes);
+  closeClozeEditor();
+  renderReadingDecorations();
+  renderClozeList();
+  toast('挖空已保存');
+}
+function clearBrowserSelection() {
+  const selection = window.getSelection();
+  if (selection) selection.removeAllRanges();
+}
+function isSelectionEditorOpen() {
+  return !$('#annotation-form').hidden || !$('#cloze-form').hidden;
+}
+function hideSelectionToolbar(clear = true) {
+  clearTimeout(selectionTimer);
+  $('#selection-toolbar').hidden = true;
+  if (clear) model.pendingSelection = null;
+}
+function queueSelectionCapture(delay = 0) {
+  clearTimeout(selectionTimer);
+  selectionTimer = setTimeout(captureSelection, delay);
+}
+function captureSelection() {
+  if (model.review.active) { hideSelectionToolbar(); return; }
+  if (isSelectionEditorOpen()) return;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) { hideSelectionToolbar(); return; }
+  const range = selection.getRangeAt(0);
+  const anchor = selectionAnchor(range);
+  if (!anchor) { hideSelectionToolbar(); return; }
+  model.pendingSelection = anchor;
+  const toolbar = $('#selection-toolbar');
+  toolbar.hidden = false;
+  const rect = range.getBoundingClientRect();
+  const width = toolbar.offsetWidth;
+  const left = Math.min(Math.max(8, rect.left + (rect.width - width) / 2), Math.max(8, window.innerWidth - width - 8));
+  const top = rect.top - toolbar.offsetHeight - 10;
+  toolbar.style.left = `${left}px`;
+  toolbar.style.top = `${Math.max(8, top < 8 ? rect.bottom + 10 : top)}px`;
+}
+function saveDirectHighlight(color) {
+  if (!model.pendingSelection || !model.current) return;
+  if (model.annotations.length >= 10000) { toast('标注数量已达到 10,000 条上限'); return; }
+  model.annotations.push(createAnnotationRecord(model.pendingSelection, color, ''));
+  persistRecordSet('annotations', model.annotations);
+  hideSelectionToolbar();
+  clearBrowserSelection();
+  renderReadingDecorations();
+  toast(`${annotationColorLabels[color]}高亮已保存`);
+}
+function currentReviewCloze() {
+  const id = model.review.queue[model.review.index];
+  return model.clozes.find(record => record.id === id) || null;
+}
+function updateClozeReviewUi() {
+  const current = currentReviewCloze();
+  const hasQueue = model.review.queue.length > 0;
+  $('#cloze-review-progress').textContent = current ? `${model.review.index + 1} / ${model.review.queue.length} · ${displayQuote(current.quote).slice(0, 32)}` : '没有可复习的挖空';
+  $('#cloze-reveal').disabled = !current || model.review.revealed.has(current.id);
+  document.querySelectorAll('[data-cloze-grade]').forEach(button => { button.disabled = !current || !model.review.revealed.has(current.id); });
+  $('#cloze-next').disabled = !hasQueue;
+}
+function focusCurrentCloze() {
+  const current = currentReviewCloze();
+  if (!current) return;
+  requestAnimationFrame(() => {
+    const target = article.querySelector(`.cloze-gap[data-cloze-id="${CSS.escape(current.id)}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.focus({ preventScroll: true });
+  });
+}
+function syncReviewMode() {
+  const active = model.review.active;
+  $('#annotation-button').disabled = active;
+  $('#find-button').disabled = active;
+  if (active) { hideSelectionToolbar(); closeFind(); }
+  $('#cloze-review-bar').hidden = !active;
+}
+function resetClozeReview() {
+  model.review = { active: false, queue: [], index: 0, revealed: new Set() };
+  $('#cloze-review-bar').hidden = true;
+  $('#annotation-button').disabled = false;
+  $('#find-button').disabled = false;
+}
+function stopClozeReview(showToast = false) {
+  const wasActive = model.review.active;
+  resetClozeReview();
+  renderReadingDecorations();
+  if (showToast && wasActive) toast('已退出回忆模式');
+}
+function startClozeReview(retry = false) {
+  if (!model.current) { toast('请先打开一篇文档'); return; }
+  const queue = model.clozes.filter(record => record.__resolved && (!retry || record.grade === 'forgotten' || record.grade === 'uncertain')).map(record => record.id);
+  if (!queue.length) { toast(retry ? '暂无需要重练的错项' : '暂无可复习的挖空'); return; }
+  model.review = { active: true, queue, index: 0, revealed: new Set() };
+  $('#cloze-dialog').close();
+  syncReviewMode();
+  renderReadingDecorations();
+  updateClozeReviewUi();
+  focusCurrentCloze();
+}
+function advanceClozeReview() {
+  if (!model.review.active) return;
+  if (model.review.index >= model.review.queue.length - 1) {
+    stopClozeReview();
+    toast('本轮回忆完成');
+    return;
+  }
+  model.review.index += 1;
+  model.review.revealed.clear();
+  renderReadingDecorations();
+  updateClozeReviewUi();
+  focusCurrentCloze();
+}
+function revealCurrentCloze() {
+  const current = currentReviewCloze();
+  if (!current) return;
+  model.review.revealed.add(current.id);
+  renderReadingDecorations();
+  updateClozeReviewUi();
+  document.querySelector('[data-cloze-grade="remembered"]')?.focus();
+}
+function gradeCurrentCloze(grade) {
+  const current = currentReviewCloze();
+  if (!current || !model.review.revealed.has(current.id)) return;
+  current.grade = grade;
+  current.updatedAt = new Date().toISOString();
+  persistRecordSet('clozes', model.clozes);
+  advanceClozeReview();
+}
+function showFolderDialog() { $('#folder-error').textContent = ''; $('#folder-dialog').showModal(); $('#folder-path').focus(); }
+$('#add-folder').addEventListener('click', showFolderDialog);
+$('#empty-add').addEventListener('click', showFolderDialog);
+$('#folder-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('[type=submit]');
+  button.disabled = true;
+  button.textContent = '正在读取…';
+  try {
+    const folder = $('#folder-path').value.trim().replace(/^"|"$/g, '');
+    await api('roots', { path: folder });
+    $('#folder-dialog').close();
+    await refreshLibrary();
+    toast('文件夹已添加，文档会自动更新');
+    if (!model.current && model.files.length) await openDocument(model.files[0].id);
+  } catch (error) { $('#folder-error').textContent = error.message; }
+  finally { button.disabled = false; button.textContent = '添加并读取'; }
+});
+
+function sortFiles(files) {
+  const order = model.sortOrder;
+  return [...files].sort((a, b) => {
+    if (order === 'name-asc') return a.name.localeCompare(b.name, 'zh-CN');
+    if (order === 'name-desc') return b.name.localeCompare(a.name, 'zh-CN');
+    if (order === 'time-desc') return (b.modified || 0) - (a.modified || 0);
+    if (order === 'time-asc') return (a.modified || 0) - (b.modified || 0);
+    return 0;
+  });
+}
+
+async function hideDocument(id) {
+  const file = model.files.find(f => f.id === id);
+  if (!file) return;
+  if (!model.hiddenFiles.includes(id)) {
+    model.hiddenFiles.push(id);
+  }
+  await api('hidden', { hidden: model.hiddenFiles }).catch(() => {});
+  renderLibrary();
+  toast(`已隐藏《${file.name.replace(/\.(md|mdown|markdown)$/i, '')}》（原文件未删除）`, {
+    text: '撤销',
+    onClick: () => unhideDocument(id)
+  });
+}
+
+async function unhideDocument(id) {
+  model.hiddenFiles = model.hiddenFiles.filter(h => h !== id);
+  await api('hidden', { hidden: model.hiddenFiles }).catch(() => {});
+  renderLibrary();
+  renderHiddenDialog();
+  toast('已恢复展示文档');
+}
+
+async function restoreAllHidden() {
+  model.hiddenFiles = [];
+  await api('hidden', { hidden: [] }).catch(() => {});
+  renderLibrary();
+  $('#hidden-dialog').close();
+  toast('已恢复所有隐藏文档');
+}
+
+function renderHiddenDialog() {
+  const list = $('#hidden-list');
+  list.replaceChildren();
+  const hiddenDocs = model.files.filter(f => model.hiddenFiles.includes(f.id));
+  if (!hiddenDocs.length) {
+    list.append(element('p', 'library-empty', '暂无已隐藏的文档'));
+    $('#restore-all-hidden').disabled = true;
+    return;
+  }
+  $('#restore-all-hidden').disabled = false;
+  for (const doc of hiddenDocs) {
+    const row = element('div', 'hidden-item-row');
+    const info = element('div', 'hidden-item-info');
+    info.append(
+      element('strong', '', doc.name.replace(/\.(md|mdown|markdown)$/i, '')),
+      element('small', '', doc.relativePath)
+    );
+    const restoreBtn = element('button', 'library-tool-btn', '恢复展示');
+    restoreBtn.addEventListener('click', () => unhideDocument(doc.id));
+    row.append(info, restoreBtn);
+    list.append(row);
+  }
+}
+
+async function removeRootFolder(root) {
+  const ok = await confirmInApp(`确定从阅读器移除文件夹“${root.name}”吗？\n\n提示：本地源文件完整保留，不会被删除。`, { title: '移除文档文件夹', confirmText: '移除' });
+  if (!ok) return;
+  try {
+    await api('roots/remove', { id: root.id });
+    toast(`已从阅读器移除文件夹“${root.name}”`);
+    if (model.current && model.current.rootId === root.id) {
+      model.current = null;
+      model.annotations = [];
+      model.clozes = [];
+      resetClozeReview();
+      updateReadingCounts();
+      $('#document-view').hidden = true;
+      $('#empty-state').hidden = false;
+      $('#toc').replaceChildren();
+      $('#breadcrumb').textContent = '你的私人阅读空间';
+    }
+    await refreshLibrary();
+  } catch (err) {
+    toast(`移除失败：${err.message}`);
+  }
+}
+
+function createFolderTreeNode(name, fullPath) {
+  return {
+    name,
+    fullPath,
+    subfolders: new Map(),
+    files: [],
+    totalCount: 0
+  };
+}
+
+function ensureDocumentVisible(id) {
+  const file = model.files.find(f => f.id === id);
+  if (!file) return;
+  let changed = false;
+  const rootKey = 'root:' + file.rootId;
+  if (model.collapsedFolders.has(rootKey)) {
+    model.collapsedFolders.delete(rootKey);
+    changed = true;
+  }
+  const parts = file.relativePath.split(/[/\\]/);
+  for (let i = 0; i < parts.length - 1; i++) {
+    const dirPath = parts.slice(0, i + 1).join('/');
+    const folderKey = 'dir:' + file.rootId + ':' + dirPath;
+    if (model.collapsedFolders.has(folderKey)) {
+      model.collapsedFolders.delete(folderKey);
+      changed = true;
+    }
+  }
+  if (changed) saveCollapsedFolders();
+}
+
+function renderLibrary() {
+  const query = $('#file-query').value.trim().toLocaleLowerCase();
+  const visible = model.files.filter(file => {
+    if (model.hiddenFiles.includes(file.id)) return false;
+    return file.relativePath.toLocaleLowerCase().includes(query) || file.name.toLocaleLowerCase().includes(query);
+  });
+  $('#file-count').textContent = `${visible.length} 篇`;
+
+  const hiddenCount = model.hiddenFiles.filter(id => model.files.some(f => f.id === id)).length;
+  const hiddenToggle = $('#hidden-toggle');
+  if (hiddenCount > 0) {
+    hiddenToggle.hidden = false;
+    $('#hidden-count').textContent = String(hiddenCount);
+  } else {
+    hiddenToggle.hidden = true;
+  }
+
+  const sortLabels = {
+    'name-asc': '名称 ↑',
+    'name-desc': '名称 ↓',
+    'time-desc': '时间 ↓',
+    'time-asc': '时间 ↑'
+  };
+  $('#sort-label').textContent = sortLabels[model.sortOrder] || '排序';
+
+  const list = $('#file-list');
+  list.replaceChildren();
+
+  for (const root of model.roots) {
+    const rootFiles = visible.filter(file => file.rootId === root.id);
+    if (query && !rootFiles.length) continue;
+
+    const rootTree = createFolderTreeNode(root.name, '');
+    for (const file of rootFiles) {
+      const parts = file.relativePath.split(/[/\\]/);
+      let curr = rootTree;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const seg = parts[i];
+        const segPath = parts.slice(0, i + 1).join('/');
+        if (!curr.subfolders.has(seg)) {
+          curr.subfolders.set(seg, createFolderTreeNode(seg, segPath));
+        }
+        curr = curr.subfolders.get(seg);
+      }
+      curr.files.push(file);
+    }
+
+    const calcCounts = (node) => {
+      let count = node.files.length;
+      for (const sub of node.subfolders.values()) {
+        count += calcCounts(sub);
+      }
+      node.totalCount = count;
+      return count;
+    };
+    calcCounts(rootTree);
+
+    const rootContainer = element('div', 'tree-folder root-folder');
+    const rootKey = 'root:' + root.id;
+    const isRootCollapsed = !query && model.collapsedFolders.has(rootKey);
+
+    const rootRow = element('div', 'folder-row');
+    rootRow.style.setProperty('--depth', '0');
+    rootRow.title = root.path;
+    rootRow.setAttribute('aria-expanded', String(!isRootCollapsed));
+
+    const toggleIcon = element('span', 'folder-toggle-icon');
+    toggleIcon.append(svgIcon('chevron'));
+    const typeIcon = element('span', 'folder-type-icon');
+    typeIcon.append(svgIcon(isRootCollapsed ? 'folderClosed' : 'folderOpen'));
+    const title = element('span', 'folder-title', root.name);
+    const badge = element('span', 'folder-count-badge', `${rootTree.totalCount} 篇`);
+    const removeBtn = element('button', 'folder-remove-btn', '✕');
+    removeBtn.title = '从阅读器移除文件夹（不删除源文件）';
+    removeBtn.setAttribute('aria-label', `移除文件夹 ${root.name}`);
+    removeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeRootFolder(root);
+    });
+
+    rootRow.append(toggleIcon, typeIcon, title, badge, removeBtn);
+    rootRow.addEventListener('click', () => {
+      if (model.collapsedFolders.has(rootKey)) {
+        model.collapsedFolders.delete(rootKey);
+      } else {
+        model.collapsedFolders.add(rootKey);
+      }
+      saveCollapsedFolders();
+      renderLibrary();
+    });
+
+    rootContainer.append(rootRow);
+
+    const childrenContainer = element('div', 'tree-children');
+    if (isRootCollapsed) childrenContainer.hidden = true;
+
+    const renderNodeContents = (node, parentEl, depth) => {
+      const sortedSubs = [...node.subfolders.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+      for (const sub of sortedSubs) {
+        const subKey = 'dir:' + root.id + ':' + sub.fullPath;
+        const isSubCollapsed = !query && model.collapsedFolders.has(subKey);
+
+        const subContainer = element('div', 'tree-folder sub-folder');
+        const subRow = element('div', 'folder-row');
+        subRow.style.setProperty('--depth', String(depth));
+        subRow.title = sub.fullPath;
+        subRow.setAttribute('aria-expanded', String(!isSubCollapsed));
+
+        const subToggle = element('span', 'folder-toggle-icon');
+        subToggle.append(svgIcon('chevron'));
+        const subType = element('span', 'folder-type-icon');
+        subType.append(svgIcon(isSubCollapsed ? 'folderClosed' : 'folderOpen'));
+        const subTitle = element('span', 'folder-title', sub.name);
+        const subBadge = element('span', 'folder-count-badge', String(sub.totalCount));
+
+        subRow.append(subToggle, subType, subTitle, subBadge);
+        subRow.addEventListener('click', () => {
+          if (model.collapsedFolders.has(subKey)) {
+            model.collapsedFolders.delete(subKey);
+          } else {
+            model.collapsedFolders.add(subKey);
+          }
+          saveCollapsedFolders();
+          renderLibrary();
+        });
+
+        subContainer.append(subRow);
+
+        const subChildren = element('div', 'tree-children');
+        if (isSubCollapsed) subChildren.hidden = true;
+        renderNodeContents(sub, subChildren, depth + 1);
+        subContainer.append(subChildren);
+
+        parentEl.append(subContainer);
+      }
+
+      const sortedFiles = sortFiles(node.files);
+      for (const file of sortedFiles) {
+        const fileItem = element('div', 'file-item');
+        fileItem.style.setProperty('--depth', String(depth));
+        fileItem.setAttribute('aria-current', String(file.id === model.current?.id));
+        fileItem.title = file.path;
+
+        const icon = element('span', 'file-icon');
+        icon.append(svgIcon('file'));
+
+        const text = element('div', 'file-text');
+        text.append(element('strong', '', file.name.replace(/\.(md|mdown|markdown)$/i, '')));
+        if (query && file.relativePath !== file.name) {
+          text.append(element('small', '', file.relativePath));
+        }
+
+        const hideBtn = element('button', 'file-action-btn', '✕');
+        hideBtn.title = '从列表中隐藏（不删除源文件）';
+        hideBtn.setAttribute('aria-label', `隐藏文档 ${file.name}`);
+        hideBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideDocument(file.id);
+        });
+
+        fileItem.append(icon, text, hideBtn);
+        fileItem.addEventListener('click', () => openDocument(file.id));
+        parentEl.append(fileItem);
+      }
+    };
+
+    renderNodeContents(rootTree, childrenContainer, 1);
+    rootContainer.append(childrenContainer);
+
+    if (!rootFiles.length) {
+      childrenContainer.append(element('p', 'library-empty', '这个文件夹中还没有 Markdown 文档。'));
+    }
+
+    list.append(rootContainer);
+  }
+
+  if (!model.roots.length) list.append(element('p', 'library-empty', '添加文件夹，让分散的手册在这里相遇。'));
+  else if (query && !visible.length) list.append(element('p', 'library-empty', '没有匹配的文件。'));
+}
+
+$('#file-query').addEventListener('input', renderLibrary);
+$('#sort-button').addEventListener('click', event => {
+  event.stopPropagation();
+  const menu = $('#sort-menu');
+  const expanded = !menu.hidden;
+  menu.hidden = expanded;
+  $('#sort-button').setAttribute('aria-expanded', String(!expanded));
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('.sort-menu-container')) {
+    $('#sort-menu').hidden = true;
+    $('#sort-button').setAttribute('aria-expanded', 'false');
+  }
+});
+$('#sort-menu').addEventListener('click', event => {
+  const btn = event.target.closest('[data-sort]');
+  if (!btn) return;
+  const sort = btn.dataset.sort;
+  model.sortOrder = sort;
+  localStorage.setItem('moye_sort_order', sort);
+  $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === sort));
+  $('#sort-menu').hidden = true;
+  $('#sort-button').setAttribute('aria-expanded', 'false');
+  renderLibrary();
+});
+$('#hidden-toggle').addEventListener('click', () => {
+  renderHiddenDialog();
+  $('#hidden-dialog').showModal();
+});
+$('#restore-all-hidden').addEventListener('click', restoreAllHidden);
+
+function capturePosition() {
+  if (!model.current) return null;
+  const top = pane.getBoundingClientRect().top;
+  const blocks = [...article.querySelectorAll('[data-block],h1,h2,h3,h4,h5,h6')];
+  const block = blocks.find(node => node.getBoundingClientRect().bottom > top + 20);
+  const headings = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+  const heading = headings.filter(node => node.getBoundingClientRect().top <= top + 80).at(-1) || headings[0];
+  return { id: model.current.id, anchor: heading?.id || '', quote: block?.textContent.trim().slice(0, 250) || '', offset: block ? block.getBoundingClientRect().top - top : 0, ratio: Math.max(0, Math.min(1, pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight))) };
+}
+function restorePosition(position) {
+  if (!position) { pane.scrollTop = 0; return; }
+  const blocks = [...article.querySelectorAll('[data-block],h1,h2,h3,h4,h5,h6')];
+  const matches = position.quote ? blocks.filter(node => node.textContent.trim().slice(0, 250) === position.quote) : [];
+  const block = matches.length === 1 ? matches[0] : null;
+  const heading = position.anchor ? document.getElementById(position.anchor) : null;
+  if (block) pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - position.offset;
+  else if (heading && article.contains(heading)) pane.scrollTop += heading.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
+  else pane.scrollTop = position.ratio * (pane.scrollHeight - pane.clientHeight);
+}
+async function persistPosition(position = capturePosition()) {
+  if (!position || restoring) return;
+  try { await api('progress', position); }
+  catch (error) { $('#connection').textContent = `阅读进度未保存：${error.message}`; }
+}
+function updateProgress() {
+  const ratio = pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight);
+  const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  $('#progress-label').textContent = `${percent}%`;
+  $('#progress-fill').style.width = `${percent}%`;
+  const top = pane.getBoundingClientRect().top;
+  const heading = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(node => node.getBoundingClientRect().top < top + 120).at(-1);
+  $('#toc').querySelectorAll('a').forEach(link => link.classList.toggle('active', link.dataset.anchor === heading?.id));
+}
+pane.addEventListener('scroll', () => {
+  updateProgress();
+  if (restoring) return;
+  clearTimeout(progressTimer);
+  progressTimer = setTimeout(() => persistPosition(), 350);
+}, { passive: true });
+window.addEventListener('pagehide', () => { clearTimeout(progressTimer); persistPosition(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) persistPosition(); });
+
+function goToAnchor(anchor) {
+  let decoded;
+  try { decoded = decodeURIComponent(anchor); } catch { decoded = anchor; }
+  const target = document.getElementById(`md-${decoded}`) || document.getElementById(decoded);
+  if (!target || !article.contains(target)) { toast('文档中没有找到该章节'); return; }
+  pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
+  document.body.classList.remove('toc-mobile');
+  updateProgress();
+}
+function renderToc(headings) {
+  $('#toc').replaceChildren();
+  for (const heading of headings) {
+    const link = element('a', '', heading.text);
+    link.href = `#${encodeURIComponent(heading.id)}`;
+    link.dataset.level = heading.level;
+    link.dataset.anchor = heading.id;
+    link.addEventListener('click', event => { event.preventDefault(); goToAnchor(heading.id); });
+    $('#toc').append(link);
+  }
+  if (!headings.length) $('#toc').append(element('p', 'library-empty', '本篇没有章节标题'));
+}
+function clampDiagramScale(value) { return Math.min(3, Math.max(0.5, Math.round(value * 100) / 100)); }
+function syncDiagramControls(controller) {
+  controller.buttons.forEach(button => {
+    const action = button.dataset.diagramAction;
+    button.disabled = !controller.enabled || (action === 'zoom-out' && controller.scale <= 0.5) || (action === 'zoom-in' && controller.scale >= 3);
+  });
+  controller.output.textContent = `${Math.round(controller.scale * 100)}%`;
+}
+function applyDiagramZoom(controller, nextScale, preserveCenter = true) {
+  if (!controller.enabled || !controller.svg) return;
+  const viewport = controller.viewport;
+  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth);
+  const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
+  controller.scale = clampDiagramScale(nextScale);
+  const horizontalPadding = window.innerWidth <= 620 ? 20 : 48;
+  const fitWidth = Math.max(240, viewport.clientWidth - horizontalPadding);
+  const targetWidth = Math.round(fitWidth * controller.scale);
+  controller.canvas.style.width = `${targetWidth}px`;
+  controller.canvas.style.minWidth = '100%';
+  controller.svg.style.width = '100%';
+  controller.svg.style.height = 'auto';
+  controller.svg.style.maxWidth = 'none';
+  syncDiagramControls(controller);
+  requestAnimationFrame(() => {
+    if (preserveCenter) {
+      viewport.scrollLeft = centerX * viewport.scrollWidth - viewport.clientWidth / 2;
+      viewport.scrollTop = centerY * viewport.scrollHeight - viewport.clientHeight / 2;
+    } else {
+      viewport.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+    }
+  });
+}
+function setDiagramState(figure, state, message) {
+  figure.dataset.diagramState = state;
+  const status = figure.querySelector('.diagram-status');
+  if (status) { status.textContent = message; status.hidden = state === 'rendered'; }
+  const controller = figure.__diagramController;
+  if (controller) { controller.enabled = state === 'rendered'; syncDiagramControls(controller); }
+}
+function setExpandedDiagram(controller, open) {
+  if (!controller) return;
+  if (open && expandedDiagram && expandedDiagram !== controller) setExpandedDiagram(expandedDiagram, false);
+  controller.figure.classList.toggle('is-expanded', open);
+  document.body.classList.toggle('diagram-expanded', open);
+  expandedDiagram = open ? controller : null;
+  requestAnimationFrame(() => {
+    applyDiagramZoom(controller, open ? Math.max(1.5, controller.scale) : 1, false);
+    if (open) controller.viewport.focus({ preventScroll: true });
+    else controller.expandButton.focus({ preventScroll: true });
+  });
+}
+function createDiagramController(figure) {
+  const viewport = figure.querySelector('.diagram-viewport');
+  const canvas = figure.querySelector('.diagram-canvas');
+  const svg = canvas?.querySelector('svg');
+  if (!viewport || !canvas || !svg) return null;
+  const controller = { figure, viewport, canvas, svg, output: figure.querySelector('.diagram-scale'), buttons: [...figure.querySelectorAll('[data-diagram-action]')], expandButton: figure.querySelector('[data-diagram-action="expand"]'), enabled: true, scale: 1, dragging: false, dragX: 0, dragY: 0, scrollX: 0, scrollY: 0 };
+  figure.__diagramController = controller;
+  diagramControllers.push(controller);
+  syncDiagramControls(controller);
+  controller.buttons.forEach(button => button.addEventListener('click', () => {
+    const action = button.dataset.diagramAction;
+    if (action === 'zoom-in') applyDiagramZoom(controller, controller.scale + 0.25);
+    else if (action === 'zoom-out') applyDiagramZoom(controller, controller.scale - 0.25);
+    else if (action === 'fit') applyDiagramZoom(controller, 1, false);
+    else if (action === 'expand') setExpandedDiagram(controller, !figure.classList.contains('is-expanded'));
+  }));
+  viewport.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && figure.classList.contains('is-expanded')) { event.preventDefault(); setExpandedDiagram(controller, false); return; }
+    if (!controller.enabled) return;
+    if (event.key === '+' || event.key === '=') { event.preventDefault(); applyDiagramZoom(controller, controller.scale + 0.25); }
+    else if (event.key === '-') { event.preventDefault(); applyDiagramZoom(controller, controller.scale - 0.25); }
+    else if (event.key === '0') { event.preventDefault(); applyDiagramZoom(controller, 1, false); }
+  });
+  viewport.addEventListener('wheel', event => {
+    if (!controller.enabled || (!event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    applyDiagramZoom(controller, controller.scale + (event.deltaY < 0 ? 0.25 : -0.25));
+  }, { passive: false });
+  viewport.addEventListener('pointerdown', event => {
+    if (!controller.enabled || event.button !== 0 || event.pointerType === 'touch') return;
+    controller.dragging = true;
+    controller.dragX = event.clientX;
+    controller.dragY = event.clientY;
+    controller.scrollX = viewport.scrollLeft;
+    controller.scrollY = viewport.scrollTop;
+    viewport.classList.add('is-dragging');
+    viewport.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (!controller.dragging) return;
+    viewport.scrollLeft = controller.scrollX - (event.clientX - controller.dragX);
+    viewport.scrollTop = controller.scrollY - (event.clientY - controller.dragY);
+  });
+  const stopDragging = event => {
+    if (!controller.dragging) return;
+    controller.dragging = false;
+    viewport.classList.remove('is-dragging');
+    if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+  };
+  viewport.addEventListener('pointerup', stopDragging);
+  viewport.addEventListener('pointercancel', stopDragging);
+  viewport.addEventListener('dblclick', () => { if (controller.enabled) applyDiagramZoom(controller, 1, false); });
+  applyDiagramZoom(controller, 1, false);
+  return controller;
+}
+async function renderDiagrams(sequence) {
+  diagramControllers = [];
+  expandedDiagram = null;
+  document.body.classList.remove('diagram-expanded');
+  const nodes = [...article.querySelectorAll('[data-mermaid]')];
+  if (!nodes.length) return;
+  try {
+    mermaidPromise ||= import('/vendor/mermaid/mermaid.esm.min.mjs').then(module => module.default);
+    const mermaid = await mermaidPromise;
+    // Diagram rendering uses its own high-contrast neutral palette, independent of UI color.
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', suppressErrorRendering: true, maxTextSize: 100000 });
+    for (let i = 0; i < nodes.length; i++) {
+      if (sequence !== model.loadSequence) return;
+      const node = nodes[i];
+      const figure = node.closest('.diagram');
+      try {
+        const result = await mermaid.render(`diagram-${sequence}-${i}`, node.dataset.mermaid);
+        if (sequence !== model.loadSequence) return;
+        node.innerHTML = result.svg;
+        setDiagramState(figure, 'rendered', '已渲染');
+      } catch {
+        node.replaceChildren(element('p', 'diagram-error', '图形暂时无法渲染，可展开下方源码查看。'));
+        setDiagramState(figure, 'error', '图形语法或渲染失败，已保留源码');
+      }
+    }
+  } catch {
+    for (const node of nodes) {
+      const figure = node.closest('.diagram');
+      node.replaceChildren(element('p', 'diagram-error', '图形组件无法加载，可展开下方源码查看。'));
+      setDiagramState(figure, 'error', '图形组件无法加载，已保留源码');
+    }
+    mermaidPromise = null;
+    return;
+  }
+  for (const figure of article.querySelectorAll('.diagram[data-diagram-state="rendered"]')) createDiagramController(figure);
+}
+async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
+  if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
+  if (model.review.active) resetClozeReview();
+  hideSelectionToolbar();
+  const sequence = ++model.loadSequence;
+  const position = refresh ? capturePosition() : null;
+  model.loading = true;
+  try {
+    const data = await api(`document?id=${encodeURIComponent(id)}`);
+    if (sequence !== model.loadSequence) return;
+    restoring = true;
+    model.current = data;
+    loadReadingRecords(data.id);
+    $('#empty-state').hidden = true;
+    $('#document-view').hidden = false;
+    article.innerHTML = data.html;
+    article.querySelectorAll('table').forEach(table => { const wrapper = element('div', 'table-scroll'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', '数据表格'); table.replaceWith(wrapper); wrapper.append(table); });
+    $('#breadcrumb').textContent = data.relativePath;
+    $('#document-label').textContent = `${Math.ceil(data.size / 1024) || 1} KB · MARKDOWN`;
+    $('#document-update').textContent = refresh ? '已同步最新内容' : '与源文件保持同步';
+    document.title = `${data.title} · 鎏页`;
+    renderToc(data.headings);
+    ensureDocumentVisible(id);
+    renderLibrary();
+    document.body.classList.remove('library-mobile');
+    if (!refresh && !fromHistory) history.pushState(null, '', `/?doc=${encodeURIComponent(id)}${hash ? `#${hash}` : ''}`);
+    restorePosition(position || data.progress);
+    await renderDiagrams(sequence);
+    if (sequence !== model.loadSequence) return;
+    renderReadingDecorations();
+    await Promise.all([...article.querySelectorAll('img')].filter(img => !img.loading || img.loading !== 'lazy').map(img => img.decode().catch(() => {})));
+    if (hash) goToAnchor(hash); else restorePosition(position || data.progress);
+    restoring = false;
+    updateProgress();
+    if (!$('#find-bar').hidden) searchDocument();
+    await persistPosition();
+    if (refresh) toast('源文档已更新，阅读位置已恢复');
+  } catch (error) {
+    if (sequence !== model.loadSequence) return;
+    model.current = null;
+    model.annotations = [];
+    model.clozes = [];
+    resetClozeReview();
+    updateReadingCounts();
+    article.replaceChildren(element('h1', '', '暂时无法打开文档'), element('p', '', error.message));
+    $('#empty-state').hidden = true;
+    $('#document-view').hidden = false;
+    $('#toc').replaceChildren();
+    $('#breadcrumb').textContent = '文档不可访问';
+    renderLibrary();
+    toast(error.message);
+  } finally { if (sequence === model.loadSequence) { restoring = false; model.loading = false; } }
+}
+article.addEventListener('click', async event => {
+  const copy = event.target.closest('.copy-code');
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy.closest('.code-block').querySelector('code').textContent); toast('代码已复制'); }
+    catch { toast('复制失败，请选中代码后手动复制'); }
+    return;
+  }
+  const gap = event.target.closest('.cloze-gap');
+  if (gap) {
+    if (!model.review.active) return;
+    if (gap.dataset.clozeId !== model.review.queue[model.review.index]) { toast('请按回忆栏顺序完成当前挖空'); return; }
+    revealCurrentCloze();
+    return;
+  }
+  const annotationMark = event.target.closest('.annotation-highlight');
+  if (annotationMark && !model.review.active) {
+    const record = model.annotations.find(item => item.id === annotationMark.dataset.annotationId);
+    if (record) openAnnotationEditor(record);
+    return;
+  }
+  const link = event.target.closest('a');
+  if (!link) return;
+  const url = new URL(link.href, location.href);
+  if (url.origin === location.origin && url.searchParams.has('doc') && url.pathname === '/') {
+    event.preventDefault();
+    await openDocument(url.searchParams.get('doc'), { hash: url.hash.slice(1) });
+  } else if (url.origin === location.origin && link.getAttribute('href')?.startsWith('#')) {
+    event.preventDefault(); goToAnchor(url.hash.slice(1));
+  }
+});
+window.addEventListener('popstate', () => { const params = new URLSearchParams(location.search); const id = params.get('doc'); if (id) openDocument(id, { hash: location.hash.slice(1), fromHistory: true }); });
+
+function clearMatches() {
+  for (const mark of article.querySelectorAll('mark[data-search]')) mark.replaceWith(document.createTextNode(mark.textContent));
+  article.normalize();
+  model.matches = [];
+  model.matchIndex = -1;
+  $('#find-count').textContent = '0 / 0';
+}
+function searchDocument() {
+  clearMatches();
+  const query = $('#find-query').value.trim().toLocaleLowerCase();
+  if (!query) return;
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement.closest('.diagram,button,script,style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.textContent;
+    const lower = text.toLocaleLowerCase();
+    let offset = 0, index = lower.indexOf(query), fragment;
+    if (index < 0) continue;
+    fragment = document.createDocumentFragment();
+    while (index >= 0 && model.matches.length < 3000) {
+      fragment.append(document.createTextNode(text.slice(offset, index)));
+      const mark = element('mark', '', text.slice(index, index + query.length));
+      mark.dataset.search = 'true';
+      fragment.append(mark);
+      model.matches.push(mark);
+      offset = index + query.length;
+      index = lower.indexOf(query, offset);
+    }
+    fragment.append(document.createTextNode(text.slice(offset)));
+    node.replaceWith(fragment);
+  }
+  if (model.matches.length) selectMatch(0);
+}
+function selectMatch(index) {
+  if (!model.matches.length) return;
+  model.matches[model.matchIndex]?.classList.remove('current');
+  model.matchIndex = (index + model.matches.length) % model.matches.length;
+  const mark = model.matches[model.matchIndex];
+  mark.classList.add('current');
+  pane.scrollTop += mark.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;
+  $('#find-count').textContent = `${model.matchIndex + 1} / ${model.matches.length}${model.matches.length === 3000 ? '+' : ''}`;
+}
+function showFind() { $('#find-bar').hidden = false; $('#find-query').focus(); $('#find-query').select(); }
+function closeFind() { clearTimeout(findTimer); clearMatches(); $('#find-bar').hidden = true; $('#find-button').focus(); }
+$('#find-button').addEventListener('click', showFind);
+$('#find-close').addEventListener('click', closeFind);
+$('#find-query').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(searchDocument, 120); });
+$('#find-query').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); selectMatch(model.matchIndex + (event.shiftKey ? -1 : 1)); } });
+$('#find-previous').addEventListener('click', () => selectMatch(model.matchIndex - 1));
+$('#find-next').addEventListener('click', () => selectMatch(model.matchIndex + 1));
+$('#annotation-button').addEventListener('click', openAnnotationDialog);
+$('#cloze-button').addEventListener('click', openClozeDialog);
+$('#annotation-filter').addEventListener('change', renderAnnotationList);
+document.querySelectorAll('[data-annotation-color]').forEach(button => button.addEventListener('click', () => setAnnotationEditorColor(button.dataset.annotationColor)));
+$('#annotation-form').addEventListener('submit', event => { event.preventDefault(); saveAnnotation(); });
+$('#annotation-cancel').addEventListener('click', closeAnnotationEditor);
+$('#annotation-dialog').addEventListener('close', closeAnnotationEditor);
+$('#cloze-form').addEventListener('submit', event => { event.preventDefault(); saveCloze(); });
+$('#cloze-cancel').addEventListener('click', closeClozeEditor);
+$('#cloze-dialog').addEventListener('close', closeClozeEditor);
+$('#cloze-start').addEventListener('click', () => startClozeReview(false));
+$('#cloze-retry').addEventListener('click', () => startClozeReview(true));
+$('#cloze-reveal').addEventListener('click', revealCurrentCloze);
+$('#cloze-next').addEventListener('click', advanceClozeReview);
+$('#cloze-exit').addEventListener('click', () => stopClozeReview(true));
+document.querySelectorAll('[data-cloze-grade]').forEach(button => button.addEventListener('click', () => gradeCurrentCloze(button.dataset.clozeGrade)));
+const selectionToolbar = $('#selection-toolbar');
+selectionToolbar.addEventListener('pointerdown', event => event.preventDefault());
+selectionToolbar.querySelectorAll('[data-highlight-color]').forEach(button => button.addEventListener('click', () => saveDirectHighlight(button.dataset.highlightColor)));
+selectionToolbar.querySelector('[data-selection-action="note"]').addEventListener('click', () => {
+  if (!model.pendingSelection) return;
+  const anchor = model.pendingSelection;
+  hideSelectionToolbar(false);
+  openAnnotationEditor(null, anchor);
+});
+selectionToolbar.querySelector('[data-selection-action="cloze"]').addEventListener('click', () => {
+  if (!model.pendingSelection) return;
+  const anchor = model.pendingSelection;
+  hideSelectionToolbar(false);
+  openClozeEditor(null, anchor);
+});
+article.addEventListener('mouseup', () => queueSelectionCapture());
+article.addEventListener('keyup', () => queueSelectionCapture());
+article.addEventListener('touchend', () => queueSelectionCapture(140), { passive: true });
+document.addEventListener('selectionchange', () => queueSelectionCapture(70));
+document.addEventListener('mousedown', event => {
+  if (!event.target.closest('#selection-toolbar') && !event.target.closest('.article') && !isSelectionEditorOpen()) hideSelectionToolbar();
+});
+pane.addEventListener('scroll', () => hideSelectionToolbar(), { passive: true });
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !document.querySelector('dialog[open]')) { event.preventDefault(); showFind(); }
+  if (event.key === 'Escape' && !$('#find-bar').hidden) closeFind();
+});
+$('#toggle-library').addEventListener('click', () => {
+  const mobile = matchMedia('(max-width:700px)').matches;
+  document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden');
+  const visible = mobile ? document.body.classList.contains('library-mobile') : !document.body.classList.contains('library-hidden');
+  $('#toggle-library').setAttribute('aria-expanded', visible);
+  $('#toggle-library').setAttribute('aria-label', `${visible ? '收起' : '展开'}文档库`);
+});
+$('#toc-toggle').addEventListener('click', () => {
+  const mobile = matchMedia('(max-width:950px)').matches;
+  document.body.classList.toggle(mobile ? 'toc-mobile' : 'toc-hidden');
+  const visible = mobile ? document.body.classList.contains('toc-mobile') : !document.body.classList.contains('toc-hidden');
+  $('#toc-toggle').setAttribute('aria-expanded', visible);
+  $('#toc-toggle').setAttribute('aria-label', `${visible ? '收起' : '展开'}章节目录`);
+});
+async function refreshLibrary() {
+  const data = await api('library');
+  const key = JSON.stringify(data);
+  model.files = data.files;
+  model.roots = data.roots;
+  if (Array.isArray(data.hiddenFiles)) model.hiddenFiles = data.hiddenFiles;
+  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); }
+  $('#library-warning').textContent = data.warnings.join('；');
+  $('#connection').textContent = '本地文件 · 自动更新';
+  if (model.current && !model.loading) {
+    const latest = model.files.find(file => file.id === model.current.id);
+    if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
+  }
+}
+async function poll() {
+  try {
+    if (!document.hidden) {
+      if ($('#connection').textContent.startsWith('连接已断开')) model.token = (await api('bootstrap')).token;
+      await refreshLibrary();
+    }
+  }
+  catch { $('#connection').textContent = '连接已断开，正在重试…'; }
+  finally { setTimeout(poll, 2000); }
+}
+async function boot() {
+  try {
+    const data = await api('bootstrap');
+    Object.assign(model, {
+      token: data.token,
+      files: data.files,
+      roots: data.roots,
+      hiddenFiles: data.hiddenFiles || [],
+      preferences: data.preferences
+    });
+    $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
+    applyPreferences();
+    renderLibrary();
+    const id = new URLSearchParams(location.search).get('doc') || data.lastDocument;
+    if (id) await openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
+    poll();
+  } catch (error) { toast(`启动失败：${error.message}。请启动本地服务后刷新页面。`); }
+}
+boot();

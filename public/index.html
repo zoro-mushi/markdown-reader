@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light" data-accent="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>鎏页 · 本地 Markdown 阅读器</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#article">跳至正文</a>
+  <aside id="library" class="library" aria-label="文档库">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">页</span><div><strong>鎏页</strong><span>本地 Markdown 阅读器</span></div></div>
+    <button id="add-folder" class="add-folder"><span aria-hidden="true">＋</span> 添加文件夹</button>
+    <label class="file-search"><span class="sr-only">搜索文件名</span><input id="file-query" type="search" placeholder="搜索文件名…" autocomplete="off"><span aria-hidden="true">⌕</span></label>
+    <div class="library-label">
+      <div class="library-label-left">
+        <span>我的文档</span>
+        <span id="file-count" class="file-count-badge">0 篇</span>
+      </div>
+      <div class="library-controls">
+        <div class="sort-menu-container">
+          <button id="sort-button" class="library-tool-btn" aria-haspopup="true" aria-expanded="false" title="文档排序">
+            <span class="sort-icon" aria-hidden="true">⇅</span><span id="sort-label">排序</span>
+          </button>
+          <div id="sort-menu" class="sort-dropdown" role="menu" hidden>
+            <button role="menuitem" data-sort="name-asc" class="sort-item active">名称 (A → Z)</button>
+            <button role="menuitem" data-sort="name-desc" class="sort-item">名称 (Z → A)</button>
+            <button role="menuitem" data-sort="time-desc" class="sort-item">更新时间 (最新)</button>
+            <button role="menuitem" data-sort="time-asc" class="sort-item">更新时间 (最早)</button>
+          </div>
+        </div>
+        <button id="hidden-toggle" class="library-tool-btn hidden-toggle-btn" title="查看已隐藏的文档" aria-label="查看已隐藏的文档" hidden>
+          <span class="hidden-icon" aria-hidden="true">👁</span><span id="hidden-count">0</span>
+        </button>
+      </div>
+    </div>
+    <nav id="file-list" class="file-list" aria-label="文档列表"></nav>
+    <div id="library-warning" class="library-warning" role="status"></div>
+    <footer class="library-footer"><span class="status-dot"></span><span id="connection">本地文件 · 自动更新</span><button id="appearance" aria-label="阅读外观设置" title="阅读外观">◐</button></footer>
+  </aside>
+  <main class="workspace">
+    <header class="toolbar">
+      <button id="toggle-library" class="icon-button" aria-label="收起文档库" aria-expanded="true" title="文档库">☰</button>
+      <div id="breadcrumb" class="breadcrumb">你的私人阅读空间</div>
+      <div class="toolbar-right"><button id="annotation-button" class="toolbar-tool" title="查看标注"><span class="toolbar-tool-icon" aria-hidden="true">✦</span><span class="btn-text">标注</span><span id="annotation-count" class="toolbar-count">0</span></button><button id="cloze-button" class="toolbar-tool" title="管理挖空"><span class="toolbar-tool-icon" aria-hidden="true">□</span><span class="btn-text">挖空</span><span id="cloze-count" class="toolbar-count">0</span></button><button id="find-button" title="查找正文（Ctrl+F）"><span class="find-icon" aria-hidden="true">⌕</span> <span class="btn-text">查找</span></button><button id="toc-toggle" aria-label="收起章节目录" aria-expanded="true">目录</button></div>
+    </header>
+    <div id="find-bar" class="find-bar" hidden>
+      <label for="find-query">正文查找</label><input id="find-query" type="search" placeholder="输入关键词" autocomplete="off"><output id="find-count" aria-live="polite">0 / 0</output><button id="find-previous" aria-label="上一个结果">↑</button><button id="find-next" aria-label="下一个结果">↓</button><button id="find-close" aria-label="关闭查找">×</button>
+    </div>
+    <div id="cloze-review-bar" class="cloze-review-bar" hidden><span id="cloze-review-progress">没有可复习的挖空</span><div class="cloze-review-actions"><button id="cloze-reveal" class="primary" type="button">揭晓</button><button data-cloze-grade="remembered" type="button">记住</button><button data-cloze-grade="uncertain" type="button">不确定</button><button data-cloze-grade="forgotten" type="button">忘记</button><button id="cloze-next" type="button">跳过</button><button id="cloze-exit" type="button">退出回忆</button></div></div>
+    <div class="reading-layout">
+      <section id="reading-pane" class="reading-pane" aria-label="阅读区域" tabindex="-1">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p class="eyebrow">一个安静的阅读空间</p><h1>知识留在文件里，<br>阅读回到内容上。</h1><p>添加存放 Markdown 的文件夹，即可开始阅读。<br>源文档保存后，这里的内容会自动更新。</p><button id="empty-add" class="primary">添加第一个文件夹 <span aria-hidden="true">↗</span></button><div class="empty-note">本地保存 · 无需转换 · 随时续读</div>
+        </div>
+        <div id="document-view" hidden><div class="document-meta"><span id="document-label">MARKDOWN</span><span id="document-update"></span></div><article id="article" class="article" tabindex="-1"></article><div class="end-note">读到这里，也是一种积累。</div></div>
+      </section>
+      <aside id="outline" class="outline" aria-label="章节目录"><div class="outline-title">本篇目录</div><nav id="toc"></nav><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></aside>
+    </div>
+  </main>
+  <dialog id="folder-dialog"><form id="folder-form"><div class="dialog-heading"><h2>添加文档文件夹</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。</p><label for="folder-path">文件夹完整路径</label><input id="folder-path" name="path" placeholder="例如 D:\Notes\Handbooks" required autocomplete="off"><p class="field-note">可从资源管理器地址栏复制路径后粘贴。</p><p id="folder-error" class="error" role="alert"></p><button type="submit" class="primary">添加并读取</button></form></dialog>
+  <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-error" class="error" role="alert"></p></dialog>
+  <dialog id="hidden-dialog"><div class="dialog-heading"><h2>已隐藏的文档</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>这些文档已从左侧列表中隐藏，本地原文件完好无损。点击可恢复展示。</p><div id="hidden-list" class="hidden-list"></div><div class="dialog-actions"><button id="restore-all-hidden" class="primary">全部恢复展示</button></div></dialog>
+  <dialog id="annotation-dialog"><div class="dialog-heading"><h2>标注 <span id="annotation-dialog-count" class="dialog-count">0 条</span></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选中文字后可添加高亮或批注。标注只保存在当前浏览器，不会改写 Markdown 源文件。</p><div class="annotation-tools"><label for="annotation-filter">筛选</label><select id="annotation-filter"><option value="all">全部标注</option><option value="yellow">黄色高亮</option><option value="green">绿色高亮</option><option value="red">红色高亮</option><option value="unresolved">待修复</option></select></div><ol id="annotation-list" class="annotation-list"></ol><form id="annotation-form" class="annotation-form" hidden><div class="selection-quote"><span class="selection-quote-label">选中文本</span><blockquote id="annotation-quote"></blockquote></div><label for="annotation-note">批注内容（可选）</label><textarea id="annotation-note" rows="4" maxlength="2000" placeholder="写下自己的理解、疑问或记忆线索"></textarea><fieldset><legend>高亮颜色</legend><div class="annotation-color-choices"><button type="button" data-annotation-color="yellow" aria-pressed="true">黄色</button><button type="button" data-annotation-color="green" aria-pressed="false">绿色</button><button type="button" data-annotation-color="red" aria-pressed="false">红色</button></div></fieldset><p id="annotation-error" class="error" role="alert"></p><div class="dialog-actions"><button id="annotation-cancel" type="button">取消</button><button type="submit" class="primary">保存标注</button></div></form></dialog>
+ <dialog id="cloze-dialog"><div class="dialog-heading"><h2>挖空回忆 <span id="cloze-dialog-count" class="dialog-count">0 条</span></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选中正文中的关键概念、条件或步骤，设为挖空；答案只在回忆时揭晓。</p><div class="cloze-manager-actions"><button id="cloze-start" class="primary" type="button">进入回忆</button><button id="cloze-retry" type="button">重练错项</button></div><ol id="cloze-list" class="cloze-list"></ol><form id="cloze-form" class="cloze-form" hidden><div class="selection-quote"><span class="selection-quote-label">挖空答案</span><blockquote id="cloze-quote"></blockquote></div><label for="cloze-hint">提示（可选）</label><textarea id="cloze-hint" rows="3" maxlength="500" placeholder="例如：想想它解决的核心问题"></textarea><p id="cloze-error" class="error" role="alert"></p><div class="dialog-actions"><button id="cloze-cancel" type="button">取消</button><button type="submit" class="primary">保存挖空</button></div></form></dialog>
+  <dialog id="confirm-dialog"><div class="dialog-heading"><h2 id="confirm-title">确认操作</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" type="button">取消</button><button id="confirm-accept" class="primary" type="button">确定</button></div></dialog>
+ <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
