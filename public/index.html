@@ -22,7 +22,10 @@
       </div>
       <div class="library-controls">
         <div class="sort-menu-container">
-          <button id="sort-button" class="library-tool-btn" aria-haspopup="true" aria-expanded="false" title="文档排序">
+          <button id="folder-toggle-all" class="library-tool-btn folder-toggle-all-btn" type="button" aria-controls="file-list" aria-expanded="true" title="全部折叠">
+            <span class="folder-toggle-all-icon" aria-hidden="true">⇵</span><span id="folder-toggle-all-label">全部折叠</span>
+          </button>
+          <button id="sort-button" class="library-tool-btn" type="button" aria-haspopup="true" aria-expanded="false" title="文档与文件夹排序">
             <span class="sort-icon" aria-hidden="true">⇅</span><span id="sort-label">排序</span>
           </button>
           <div id="sort-menu" class="sort-dropdown" role="menu" hidden>

@@ -732,16 +732,62 @@ $('#folder-form').addEventListener('submit', async event => {
   finally { button.disabled = false; button.textContent = '添加并读取'; }
 });
 
-function sortFiles(files) {
-  const order = model.sortOrder;
-  return [...files].sort((a, b) => {
-    if (order === 'name-asc') return a.name.localeCompare(b.name, 'zh-CN');
-    if (order === 'name-desc') return b.name.localeCompare(a.name, 'zh-CN');
-    if (order === 'time-desc') return (b.modified || 0) - (a.modified || 0);
-    if (order === 'time-asc') return (a.modified || 0) - (b.modified || 0);
-    return 0;
-  });
+function compareLibraryEntries(a, b) {
+  const order = ['name-asc', 'name-desc', 'time-desc', 'time-asc'].includes(model.sortOrder) ? model.sortOrder : 'name-asc';
+  const nameResult = String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+  const pathResult = String(a.relativePath || a.fullPath || a.path || '').localeCompare(String(b.relativePath || b.fullPath || b.path || ''), 'zh-CN');
+  if (order === 'name-asc') return nameResult || pathResult;
+  if (order === 'name-desc') return -nameResult || -pathResult;
+  const aModified = Number(a.modified ?? a.latestModified) || 0;
+  const bModified = Number(b.modified ?? b.latestModified) || 0;
+  const timeResult = order === 'time-desc' ? bModified - aModified : aModified - bModified;
+  return timeResult || nameResult || pathResult;
 }
+
+function sortFiles(files) {
+  return [...files].sort(compareLibraryEntries);
+}
+
+function sortFolders(folders) {
+  return [...folders].sort(compareLibraryEntries);
+}
+
+function getFolderKeys(files) {
+  const keys = new Set(model.roots.map(root => `root:${root.id}`));
+  for (const file of files) {
+    const parts = file.relativePath.split(/[/\\]/);
+    for (let i = 0; i < parts.length - 1; i++) keys.add(`dir:${file.rootId}:${parts.slice(0, i + 1).join('/')}`);
+  }
+  return [...keys];
+}
+
+function updateFolderToggleButton(query, folderKeys) {
+  const button = $('#folder-toggle-all');
+  const label = $('#folder-toggle-all-label');
+  const disabled = Boolean(query) || !folderKeys.length;
+  const allExpanded = folderKeys.length > 0 && folderKeys.every(key => !model.collapsedFolders.has(key));
+  const action = allExpanded ? '全部折叠' : '全部展开';
+  button.disabled = disabled;
+  label.textContent = action;
+  button.title = query ? '搜索时目录已自动展开' : action;
+  button.setAttribute('aria-label', action);
+  button.setAttribute('aria-expanded', String(allExpanded));
+}
+
+function toggleAllFolders() {
+  const query = $('#file-query').value.trim();
+  if (query) return;
+  const folderKeys = getFolderKeys(model.files.filter(file => !model.hiddenFiles.includes(file.id)));
+  const shouldExpand = folderKeys.some(key => model.collapsedFolders.has(key));
+  for (const key of folderKeys) {
+    if (shouldExpand) model.collapsedFolders.delete(key);
+    else model.collapsedFolders.add(key);
+  }
+  saveCollapsedFolders();
+  renderLibrary();
+}
+
+$('#folder-toggle-all').addEventListener('click', toggleAllFolders);
 
 async function hideDocument(id) {
   const file = model.files.find(f => f.id === id);
@@ -826,7 +872,8 @@ function createFolderTreeNode(name, fullPath) {
     fullPath,
     subfolders: new Map(),
     files: [],
-    totalCount: 0
+    totalCount: 0,
+    latestModified: 0
   };
 }
 
@@ -858,6 +905,7 @@ function renderLibrary() {
     return file.relativePath.toLocaleLowerCase().includes(query) || file.name.toLocaleLowerCase().includes(query);
   });
   $('#file-count').textContent = `${visible.length} 篇`;
+  updateFolderToggleButton(query, getFolderKeys(model.files.filter(file => !model.hiddenFiles.includes(file.id))));
 
   const hiddenCount = model.hiddenFiles.filter(id => model.files.some(f => f.id === id)).length;
   const hiddenToggle = $('#hidden-toggle');
@@ -879,7 +927,11 @@ function renderLibrary() {
   const list = $('#file-list');
   list.replaceChildren();
 
-  for (const root of model.roots) {
+  const rootModified = new Map();
+  for (const file of visible) rootModified.set(file.rootId, Math.max(rootModified.get(file.rootId) || 0, Number(file.modified) || 0));
+  const sortedRoots = sortFolders(model.roots.map(root => ({ ...root, latestModified: rootModified.get(root.id) || 0 })));
+
+  for (const root of sortedRoots) {
     const rootFiles = visible.filter(file => file.rootId === root.id);
     if (query && !rootFiles.length) continue;
 
@@ -900,10 +952,13 @@ function renderLibrary() {
 
     const calcCounts = (node) => {
       let count = node.files.length;
+      let latestModified = node.files.reduce((latest, file) => Math.max(latest, Number(file.modified) || 0), 0);
       for (const sub of node.subfolders.values()) {
         count += calcCounts(sub);
+        latestModified = Math.max(latestModified, sub.latestModified);
       }
       node.totalCount = count;
+      node.latestModified = latestModified;
       return count;
     };
     calcCounts(rootTree);
@@ -948,7 +1003,7 @@ function renderLibrary() {
     if (isRootCollapsed) childrenContainer.hidden = true;
 
     const renderNodeContents = (node, parentEl, depth) => {
-      const sortedSubs = [...node.subfolders.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+      const sortedSubs = sortFolders([...node.subfolders.values()]);
       for (const sub of sortedSubs) {
         const subKey = 'dir:' + root.id + ':' + sub.fullPath;
         const isSubCollapsed = !query && model.collapsedFolders.has(subKey);

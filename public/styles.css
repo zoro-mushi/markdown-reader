@@ -29,3 +29,22 @@ dialog#annotation-dialog,dialog#cloze-dialog{width:min(560px,calc(100vw - 30px))
 @media(prefers-color-scheme:dark){.article mark.annotation-yellow{background:#6a5a26;color:#fff4c5}.article mark.annotation-green{background:#2f5638;color:#d7f1dc}.article mark.annotation-red{background:#663735;color:#ffd9d5}}
 .cloze-gap-static{cursor:default}.cloze-gap-static:hover{background:var(--accent-soft);color:var(--accent)}
 .dialog-feedback{display:flex;align-items:center;gap:10px;margin:14px 0 0;padding:9px 12px;border:1px solid var(--line);border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:12px;line-height:1.5}.dialog-feedback .toast-action{margin-left:auto;flex:none}
+
+/* Library-wide folder actions stay compact and follow the existing quiet controls. */
+.folder-toggle-all-btn{white-space:nowrap}
+.folder-toggle-all-icon{font-size:14px;line-height:1;color:var(--accent)}
+.folder-toggle-all-btn:disabled{cursor:not-allowed;opacity:.45}
+
+/* Let the reading rail grow on wide displays without making the outline wider. */
+#document-view{width:min(100%,1040px);max-width:none;margin-left:auto;margin-right:auto}
+@media(min-width:1600px){#document-view{width:min(100%,72vw,1480px)}}
+
+/* Headings can contain long URLs or code-like text; keep the outline vertical-only. */
+.outline{min-width:0;overflow:hidden}
+#toc{min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#toc a{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+#toc::-webkit-scrollbar{width:6px;height:0}
+#toc::-webkit-scrollbar-track{background:transparent}
+#toc::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+@media(max-width:1150px){#folder-toggle-all-label{display:none}}
+@media(max-width:700px){#folder-toggle-all-label{display:inline}}
