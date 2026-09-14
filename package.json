@@ -1,15 +1,18 @@
 {
   "name": "markdown-reader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "本地 Markdown 阅读器",
   "scripts": {
+    "dev": "node server.js",
     "start": "node server.js --open",
     "serve": "node server.js",
     "test": "node --test tests/*.test.js"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "markdown-it": "14.1.0",
     "markdown-it-task-lists": "2.1.1",

@@ -1,6 +1,38 @@
+import { initSidebarWidths } from './sidebar-widths.js';
+
 const $ = selector => document.querySelector(selector);
 const pane = $('#reading-pane');
 const article = $('#article');
+const storageWarnings = new Map();
+const sortOrders = new Set(['name-asc', 'name-desc', 'time-desc', 'time-asc']);
+function setStorageWarning(key, message = '') {
+  if (message) storageWarnings.set(key, message);
+  else storageWarnings.delete(key);
+  const warning = $('#storage-warning');
+  warning.textContent = [...storageWarnings.values()].join('；');
+  warning.hidden = storageWarnings.size === 0;
+}
+function loadBrowserPreference(key, fallback, parse, validate) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const value = parse(raw);
+    if (!validate(value)) throw new Error('偏好格式无效');
+    return value;
+  } catch {
+    setStorageWarning(key, '部分阅读偏好无法读取，已使用默认设置；原存储数据未改动');
+    return fallback;
+  }
+}
+function saveBrowserPreference(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    setStorageWarning(key);
+  } catch {
+    setStorageWarning(key, '浏览器未能保存阅读偏好，本次调整仅在当前页面有效；请检查存储权限或可用空间');
+  }
+}
+const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowserPreference);
 const model = {
   token: '',
   files: [],
@@ -13,8 +45,8 @@ const model = {
   matchIndex: -1,
   libraryKey: '',
   loadSequence: 0,
-  sortOrder: localStorage.getItem('moye_sort_order') || 'name-asc',
-  collapsedFolders: new Set(JSON.parse(localStorage.getItem('moye_collapsed_folders') || '[]')),
+  sortOrder: loadBrowserPreference('moye_sort_order', 'name-asc', value => value, value => sortOrders.has(value)),
+  collapsedFolders: new Set(loadBrowserPreference('moye_collapsed_folders', [], JSON.parse, value => Array.isArray(value) && value.every(key => typeof key === 'string'))),
   annotations: [],
   clozes: [],
   pendingSelection: null,
@@ -30,7 +62,7 @@ let expandedDiagram = null;
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 
 function saveCollapsedFolders() {
-  localStorage.setItem('moye_collapsed_folders', JSON.stringify([...model.collapsedFolders]));
+  saveBrowserPreference('moye_collapsed_folders', JSON.stringify([...model.collapsedFolders]));
 }
 
 function activeDialog() {
@@ -1105,7 +1137,7 @@ $('#sort-menu').addEventListener('click', event => {
   if (!btn) return;
   const sort = btn.dataset.sort;
   model.sortOrder = sort;
-  localStorage.setItem('moye_sort_order', sort);
+  saveBrowserPreference('moye_sort_order', sort);
   $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === sort));
   $('#sort-menu').hidden = true;
   $('#sort-button').setAttribute('aria-expanded', 'false');
@@ -1508,6 +1540,7 @@ $('#toggle-library').addEventListener('click', () => {
   const visible = mobile ? document.body.classList.contains('library-mobile') : !document.body.classList.contains('library-hidden');
   $('#toggle-library').setAttribute('aria-expanded', visible);
   $('#toggle-library').setAttribute('aria-label', `${visible ? '收起' : '展开'}文档库`);
+  refreshSidebarWidths();
 });
 $('#toc-toggle').addEventListener('click', () => {
   const mobile = matchMedia('(max-width:950px)').matches;
@@ -1515,6 +1548,7 @@ $('#toc-toggle').addEventListener('click', () => {
   const visible = mobile ? document.body.classList.contains('toc-mobile') : !document.body.classList.contains('toc-hidden');
   $('#toc-toggle').setAttribute('aria-expanded', visible);
   $('#toc-toggle').setAttribute('aria-label', `${visible ? '收起' : '展开'}章节目录`);
+  refreshSidebarWidths();
 });
 async function refreshLibrary() {
   const data = await api('library');

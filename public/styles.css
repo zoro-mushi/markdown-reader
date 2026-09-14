@@ -46,5 +46,17 @@ dialog#annotation-dialog,dialog#cloze-dialog{width:min(560px,calc(100vw - 30px))
 #toc::-webkit-scrollbar{width:6px;height:0}
 #toc::-webkit-scrollbar-track{background:transparent}
 #toc::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
-@media(max-width:1150px){#folder-toggle-all-label{display:none}}
-@media(max-width:700px){#folder-toggle-all-label{display:inline}}
+/* Wrap whole control groups instead of splitting labels or document counts. */
+.library-label{flex-wrap:wrap;gap:8px 12px;letter-spacing:0}
+.library-label-left{flex:none;white-space:nowrap}
+.library-controls{flex:none;margin-left:auto}
+.sort-menu-container{display:flex;align-items:center;gap:4px}
+.library-tool-btn{white-space:nowrap;flex:none;line-height:1.3}
+.sidebar-resizer{position:relative;flex:0 0 6px;cursor:col-resize;touch-action:none;z-index:2;outline-offset:-2px}
+.sidebar-resizer::after{content:"";position:absolute;inset:0 2px;background:transparent;transition:background .15s}
+.sidebar-resizer:hover::after,.sidebar-resizer:focus-visible::after{background:var(--accent)}
+.resizing-sidebar,.resizing-sidebar *{cursor:col-resize!important;user-select:none!important}
+.library-hidden #library-resizer,.toc-hidden #outline-resizer{display:none}
+@media(min-width:951px){.outline{width:var(--outline-width,212px)}}
+@media(max-width:950px){#outline-resizer{display:none}}
+@media(max-width:700px){#library-resizer{display:none}.library-mobile .library{width:min(280px,100vw)}.toc-mobile .outline{width:min(280px,100vw)}}

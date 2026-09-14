@@ -42,8 +42,10 @@
     </div>
     <nav id="file-list" class="file-list" aria-label="文档列表"></nav>
     <div id="library-warning" class="library-warning" role="status"></div>
+    <div id="storage-warning" class="library-warning" role="status" hidden></div>
     <footer class="library-footer"><span class="status-dot"></span><span id="connection">本地文件 · 自动更新</span><button id="appearance" aria-label="阅读外观设置" title="阅读外观">◐</button></footer>
   </aside>
+  <div id="library-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整文档库宽度" aria-orientation="vertical" aria-controls="library" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
   <main class="workspace">
     <header class="toolbar">
       <button id="toggle-library" class="icon-button" aria-label="收起文档库" aria-expanded="true" title="文档库">☰</button>
@@ -62,6 +64,7 @@
         </div>
         <div id="document-view" hidden><div class="document-meta"><span id="document-label">MARKDOWN</span><span id="document-update"></span></div><article id="article" class="article" tabindex="-1"></article><div class="end-note">读到这里，也是一种积累。</div></div>
       </section>
+      <div id="outline-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整章节目录宽度" aria-orientation="vertical" aria-controls="outline" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
       <aside id="outline" class="outline" aria-label="章节目录"><div class="outline-title">本篇目录</div><nav id="toc"></nav><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></aside>
     </div>
   </main>
