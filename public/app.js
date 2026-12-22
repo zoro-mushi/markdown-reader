@@ -150,6 +150,7 @@ function svgIcon(name, className = '') {
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
   document.documentElement.dataset.mode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
+  if (article.dataset.diagramMode && article.dataset.diagramMode !== document.documentElement.dataset.mode) refreshDiagramTheme();
   document.documentElement.dataset.accent = accent;
   document.documentElement.style.setProperty('--body-size', `${fontSize}px`);
   $('#font-size').value = fontSize;
@@ -1212,37 +1213,71 @@ function renderToc(headings) {
   }
   if (!headings.length) $('#toc').append(element('p', 'library-empty', '本篇没有章节标题'));
 }
-function clampDiagramScale(value) { return Math.min(3, Math.max(0.5, Math.round(value * 100) / 100)); }
+const DIAGRAM_MIN_SCALE = 0.1;
+const DIAGRAM_MAX_SCALE = 4;
+const DIAGRAM_ZOOM_STEP = 1.25;
+// Inline diagrams never shrink below this just to fit the frame height; taller ones scroll instead.
+const DIAGRAM_READABLE_SCALE = 0.6;
+let diagramRenderRun = 0;
+let diagramResizeObserver;
+function clampDiagramScale(value) { return Math.min(DIAGRAM_MAX_SCALE, Math.max(DIAGRAM_MIN_SCALE, Math.round(value * 1000) / 1000)); }
+function diagramNaturalSize(svg) {
+  const box = svg.viewBox?.baseVal;
+  if (box && box.width > 0 && box.height > 0) return { width: box.width, height: box.height };
+  const rect = svg.getBoundingClientRect();
+  return { width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
+}
+function diagramFitScale(controller) {
+  const { viewport, natural, figure } = controller;
+  const style = getComputedStyle(viewport);
+  const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const expanded = figure.classList.contains('is-expanded');
+  const frameHeight = expanded ? viewport.clientHeight : parseFloat(style.maxHeight) || window.innerHeight * 0.68;
+  const widthFit = Math.max(120, viewport.clientWidth - padX) / natural.width;
+  const heightFit = Math.max(120, frameHeight - padY) / natural.height;
+  // Expanded view shows the whole diagram (small ones may grow up to 2x); inline view never upscales.
+  if (expanded) return clampDiagramScale(Math.min(2, widthFit, heightFit));
+  return clampDiagramScale(Math.min(1, widthFit, Math.max(heightFit, Math.min(DIAGRAM_READABLE_SCALE, widthFit))));
+}
 function syncDiagramControls(controller) {
   controller.buttons.forEach(button => {
     const action = button.dataset.diagramAction;
-    button.disabled = !controller.enabled || (action === 'zoom-out' && controller.scale <= 0.5) || (action === 'zoom-in' && controller.scale >= 3);
+    button.disabled = !controller.enabled || (action === 'zoom-out' && controller.scale <= DIAGRAM_MIN_SCALE) || (action === 'zoom-in' && controller.scale >= DIAGRAM_MAX_SCALE);
   });
   controller.output.textContent = `${Math.round(controller.scale * 100)}%`;
 }
-function applyDiagramZoom(controller, nextScale, preserveCenter = true) {
+function applyDiagramZoom(controller, nextScale, { anchor = null, reset = false } = {}) {
   if (!controller.enabled || !controller.svg) return;
-  const viewport = controller.viewport;
-  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth);
-  const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
+  const { viewport, canvas, svg, natural } = controller;
+  const previous = controller.scale || 1;
+  const rect = viewport.getBoundingClientRect();
+  const offsetX = anchor ? anchor.clientX - rect.left : viewport.clientWidth / 2;
+  const offsetY = anchor ? anchor.clientY - rect.top : viewport.clientHeight / 2;
+  const contentX = viewport.scrollLeft + offsetX;
+  const contentY = viewport.scrollTop + offsetY;
   controller.scale = clampDiagramScale(nextScale);
-  const horizontalPadding = window.innerWidth <= 620 ? 20 : 48;
-  const fitWidth = Math.max(240, viewport.clientWidth - horizontalPadding);
-  const targetWidth = Math.round(fitWidth * controller.scale);
-  controller.canvas.style.width = `${targetWidth}px`;
-  controller.canvas.style.minWidth = '100%';
-  controller.svg.style.width = '100%';
-  controller.svg.style.height = 'auto';
-  controller.svg.style.maxWidth = 'none';
+  const width = Math.round(natural.width * controller.scale);
+  const height = Math.round(natural.height * controller.scale);
+  svg.style.width = `${width}px`;
+  svg.style.height = `${height}px`;
+  svg.style.maxWidth = 'none';
+  canvas.style.width = `${width}px`;
   syncDiagramControls(controller);
-  requestAnimationFrame(() => {
-    if (preserveCenter) {
-      viewport.scrollLeft = centerX * viewport.scrollWidth - viewport.clientWidth / 2;
-      viewport.scrollTop = centerY * viewport.scrollHeight - viewport.clientHeight / 2;
-    } else {
-      viewport.scrollTo({ left: 0, top: 0, behavior: 'auto' });
-    }
-  });
+  if (reset) { viewport.scrollTo({ left: 0, top: 0, behavior: 'auto' }); return; }
+  // Keep the point under the cursor (or the viewport center) in place while zooming.
+  const ratio = controller.scale / previous;
+  viewport.scrollLeft = contentX * ratio - offsetX;
+  viewport.scrollTop = contentY * ratio - offsetY;
+}
+function fitDiagram(controller) {
+  if (!controller?.enabled) return;
+  controller.fitted = true;
+  applyDiagramZoom(controller, diagramFitScale(controller), { reset: true });
+}
+function zoomDiagram(controller, nextScale, anchor) {
+  controller.fitted = false;
+  applyDiagramZoom(controller, nextScale, { anchor });
 }
 function setDiagramState(figure, state, message) {
   figure.dataset.diagramState = state;
@@ -1251,6 +1286,11 @@ function setDiagramState(figure, state, message) {
   const controller = figure.__diagramController;
   if (controller) { controller.enabled = state === 'rendered'; syncDiagramControls(controller); }
 }
+function showDiagramError(node, message, error) {
+  const detail = String(error?.message || error?.str || '').trim().split('\n').slice(0, 6).join('\n');
+  node.replaceChildren(element('p', 'diagram-error', message));
+  if (detail) node.append(element('pre', 'diagram-error-detail', detail));
+}
 function setExpandedDiagram(controller, open) {
   if (!controller) return;
   if (open && expandedDiagram && expandedDiagram !== controller) setExpandedDiagram(expandedDiagram, false);
@@ -1258,38 +1298,64 @@ function setExpandedDiagram(controller, open) {
   document.body.classList.toggle('diagram-expanded', open);
   expandedDiagram = open ? controller : null;
   requestAnimationFrame(() => {
-    applyDiagramZoom(controller, open ? Math.max(1.5, controller.scale) : 1, false);
+    fitDiagram(controller);
     if (open) controller.viewport.focus({ preventScroll: true });
     else controller.expandButton.focus({ preventScroll: true });
   });
+}
+function observeDiagram(controller) {
+  diagramResizeObserver ||= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const target = entry.target.closest('.diagram')?.__diagramController;
+      if (!target?.fitted || !target.enabled) continue;
+      // Inline frames grow with the diagram, so only width changes trigger a refit there.
+      const width = Math.round(entry.contentRect.width);
+      const height = target.figure.classList.contains('is-expanded') ? Math.round(entry.contentRect.height) : 0;
+      if (width === target.observedWidth && height === target.observedHeight) continue;
+      target.observedWidth = width;
+      target.observedHeight = height;
+      fitDiagram(target);
+    }
+  });
+  diagramResizeObserver.observe(controller.viewport);
 }
 function createDiagramController(figure) {
   const viewport = figure.querySelector('.diagram-viewport');
   const canvas = figure.querySelector('.diagram-canvas');
   const svg = canvas?.querySelector('svg');
   if (!viewport || !canvas || !svg) return null;
-  const controller = { figure, viewport, canvas, svg, output: figure.querySelector('.diagram-scale'), buttons: [...figure.querySelectorAll('[data-diagram-action]')], expandButton: figure.querySelector('[data-diagram-action="expand"]'), enabled: true, scale: 1, dragging: false, dragX: 0, dragY: 0, scrollX: 0, scrollY: 0 };
+  const existing = figure.__diagramController;
+  if (existing) {
+    // Re-render (e.g. theme change): reuse listeners, swap in the new SVG.
+    Object.assign(existing, { svg, natural: diagramNaturalSize(svg), enabled: true });
+    fitDiagram(existing);
+    return existing;
+  }
+  const controller = { figure, viewport, canvas, svg, natural: diagramNaturalSize(svg), output: figure.querySelector('.diagram-scale'), buttons: [...figure.querySelectorAll('[data-diagram-action]')], expandButton: figure.querySelector('[data-diagram-action="expand"]'), enabled: true, fitted: true, scale: 1, dragging: false, dragX: 0, dragY: 0, scrollX: 0, scrollY: 0 };
   figure.__diagramController = controller;
   diagramControllers.push(controller);
   syncDiagramControls(controller);
   controller.buttons.forEach(button => button.addEventListener('click', () => {
     const action = button.dataset.diagramAction;
-    if (action === 'zoom-in') applyDiagramZoom(controller, controller.scale + 0.25);
-    else if (action === 'zoom-out') applyDiagramZoom(controller, controller.scale - 0.25);
-    else if (action === 'fit') applyDiagramZoom(controller, 1, false);
+    if (action === 'zoom-in') zoomDiagram(controller, controller.scale * DIAGRAM_ZOOM_STEP);
+    else if (action === 'zoom-out') zoomDiagram(controller, controller.scale / DIAGRAM_ZOOM_STEP);
+    else if (action === 'fit') fitDiagram(controller);
     else if (action === 'expand') setExpandedDiagram(controller, !figure.classList.contains('is-expanded'));
   }));
   viewport.addEventListener('keydown', event => {
     if (event.key === 'Escape' && figure.classList.contains('is-expanded')) { event.preventDefault(); setExpandedDiagram(controller, false); return; }
     if (!controller.enabled) return;
-    if (event.key === '+' || event.key === '=') { event.preventDefault(); applyDiagramZoom(controller, controller.scale + 0.25); }
-    else if (event.key === '-') { event.preventDefault(); applyDiagramZoom(controller, controller.scale - 0.25); }
-    else if (event.key === '0') { event.preventDefault(); applyDiagramZoom(controller, 1, false); }
+    if (event.key === '+' || event.key === '=') { event.preventDefault(); zoomDiagram(controller, controller.scale * DIAGRAM_ZOOM_STEP); }
+    else if (event.key === '-') { event.preventDefault(); zoomDiagram(controller, controller.scale / DIAGRAM_ZOOM_STEP); }
+    else if (event.key === '0') { event.preventDefault(); fitDiagram(controller); }
+    else if (event.key === '1') { event.preventDefault(); zoomDiagram(controller, 1); }
   });
   viewport.addEventListener('wheel', event => {
     if (!controller.enabled || (!event.ctrlKey && !event.metaKey)) return;
     event.preventDefault();
-    applyDiagramZoom(controller, controller.scale + (event.deltaY < 0 ? 0.25 : -0.25));
+    // Proportional zoom: smooth for trackpad pinch (small deltas), ~20% per mouse wheel notch.
+    const delta = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1);
+    zoomDiagram(controller, controller.scale * Math.exp(-Math.max(-120, Math.min(120, delta)) * 0.0025), event);
   }, { passive: false });
   viewport.addEventListener('pointerdown', event => {
     if (!controller.enabled || event.button !== 0 || event.pointerType === 'touch') return;
@@ -1315,32 +1381,43 @@ function createDiagramController(figure) {
   };
   viewport.addEventListener('pointerup', stopDragging);
   viewport.addEventListener('pointercancel', stopDragging);
-  viewport.addEventListener('dblclick', () => { if (controller.enabled) applyDiagramZoom(controller, 1, false); });
-  applyDiagramZoom(controller, 1, false);
+  viewport.addEventListener('dblclick', () => fitDiagram(controller));
+  observeDiagram(controller);
+  fitDiagram(controller);
   return controller;
 }
-async function renderDiagrams(sequence) {
-  diagramControllers = [];
-  expandedDiagram = null;
-  document.body.classList.remove('diagram-expanded');
+async function renderDiagrams(sequence, { rerender = false } = {}) {
+  if (!rerender) {
+    diagramControllers = [];
+    expandedDiagram = null;
+    document.body.classList.remove('diagram-expanded');
+    diagramResizeObserver?.disconnect();
+  }
   const nodes = [...article.querySelectorAll('[data-mermaid]')];
   if (!nodes.length) return;
+  const run = ++diagramRenderRun;
+  const stale = () => sequence !== model.loadSequence || run !== diagramRenderRun;
   try {
     mermaidPromise ||= import('/vendor/mermaid/mermaid.esm.min.mjs').then(module => module.default);
     const mermaid = await mermaidPromise;
-    // Diagram rendering uses its own high-contrast neutral palette, independent of UI color.
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', suppressErrorRendering: true, maxTextSize: 100000 });
+    // Mermaid measures label text while laying out; wait for page fonts so boxes match the final glyphs.
+    await document.fonts?.ready;
+    if (stale()) return;
+    const mode = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light';
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: mode === 'dark' ? 'dark' : 'neutral', fontFamily: getComputedStyle(document.body).fontFamily, suppressErrorRendering: true, maxTextSize: 100000 });
+    article.dataset.diagramMode = mode;
     for (let i = 0; i < nodes.length; i++) {
-      if (sequence !== model.loadSequence) return;
+      if (stale()) return;
       const node = nodes[i];
       const figure = node.closest('.diagram');
       try {
-        const result = await mermaid.render(`diagram-${sequence}-${i}`, node.dataset.mermaid);
-        if (sequence !== model.loadSequence) return;
+        const result = await mermaid.render(`diagram-${sequence}-${run}-${i}`, node.dataset.mermaid);
+        if (stale()) return;
         node.innerHTML = result.svg;
         setDiagramState(figure, 'rendered', '已渲染');
-      } catch {
-        node.replaceChildren(element('p', 'diagram-error', '图形暂时无法渲染，可展开下方源码查看。'));
+      } catch (error) {
+        if (stale()) return;
+        showDiagramError(node, '图形暂时无法渲染，可展开下方源码查看。', error);
         setDiagramState(figure, 'error', '图形语法或渲染失败，已保留源码');
       }
     }
@@ -1354,6 +1431,12 @@ async function renderDiagrams(sequence) {
     return;
   }
   for (const figure of article.querySelectorAll('.diagram[data-diagram-state="rendered"]')) createDiagramController(figure);
+}
+async function refreshDiagramTheme() {
+  if (!model.current || !article.querySelector('[data-mermaid]')) return;
+  const position = restoring ? null : capturePosition();
+  await renderDiagrams(model.loadSequence, { rerender: true });
+  if (position && !restoring) restorePosition(position);
 }
 async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
