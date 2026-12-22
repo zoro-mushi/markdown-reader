@@ -245,6 +245,56 @@ function headingIdForBlock(block) {
   }
   return active;
 }
+// Reading text model shared by selection capture and record lookup.
+// Plain text nodes (including links, inline code and highlighted code tokens) contribute their text;
+// formulas and existing cloze gaps are atomic units that can only be marked as a whole.
+const READING_EXCLUDED = 'button:not(.cloze-gap),input,textarea,select,.diagram,.code-bar,script,style';
+const readingOriginals = new WeakMap();
+function atomicReadingText(node) {
+  if (node.classList.contains('cloze-gap')) return node.dataset.answer || '';
+  if (node.classList.contains('katex')) {
+    const tex = (node.querySelector('annotation[encoding="application/x-tex"]')?.textContent || node.textContent || '').trim();
+    return node.closest('.katex-display') ? `$$${tex}$$` : `$${tex}$`;
+  }
+  if (node.classList.contains('katex-error')) return `$${(node.textContent || '').trim()}$`;
+  return null;
+}
+function readingEntries(block) {
+  const entries = [];
+  let offset = 0;
+  const push = (node, text, atomic) => {
+    if (!text) return;
+    entries.push({ node, text, atomic, start: offset, end: offset + text.length });
+    offset += text.length;
+  };
+  const walk = parent => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) { push(child, child.nodeValue || '', false); continue; }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const atomic = atomicReadingText(child);
+      if (atomic !== null) { push(child, atomic, true); continue; }
+      if (child.matches(READING_EXCLUDED)) continue;
+      walk(child);
+    }
+  };
+  walk(block);
+  return entries;
+}
+function readingOffset(entries, container, offset, edge) {
+  const point = document.createRange();
+  point.setStart(container, offset);
+  point.collapse(true);
+  for (const entry of entries) {
+    if (entry.atomic && (entry.node === container || entry.node.contains(container))) return edge === 'start' ? entry.start : entry.end;
+    if (!entry.atomic && entry.node === container) return entry.start + Math.min(offset, entry.text.length);
+    // The entry starts at or after the selection point.
+    if (point.comparePoint(entry.node, 0) >= 0) return entry.start;
+  }
+  return entries.at(-1)?.end || 0;
+}
+function crossesAtomic(entries, start, end) {
+  return entries.some(entry => entry.atomic && ((start > entry.start && start < entry.end) || (end > entry.start && end < entry.end)));
+}
 function selectionAnchor(range) {
   if (!range || range.collapsed || !article.contains(range.commonAncestorContainer)) return null;
   const startElement = elementForNode(range.startContainer);
@@ -252,21 +302,17 @@ function selectionAnchor(range) {
   if (!startElement || !endElement || !article.contains(startElement) || !article.contains(endElement)) return null;
   const startBlock = startElement.closest('[data-block]');
   const endBlock = endElement.closest('[data-block]');
-  if (!startBlock || startBlock !== endBlock || startBlock.closest('.diagram,.code-block') || /^H[1-6]$/.test(startBlock.tagName)) return null;
-  const forbidden = 'a,code,button,input,textarea,select,.diagram,.katex,.cloze-answer,.cloze-gap';
-  if (startElement.closest(forbidden) || endElement.closest(forbidden)) return null;
-  const fragment = range.cloneContents();
-  if (fragment.querySelector?.(forbidden)) return null;
+  if (!startBlock || startBlock !== endBlock || startBlock.closest('.diagram')) return null;
+  const blocked = 'button:not(.cloze-gap),input,textarea,select,.code-bar';
+  if (startElement.closest(blocked) || endElement.closest(blocked)) return null;
   if (startBlock.tagName === 'TABLE' && (startElement.closest('td,th') !== endElement.closest('td,th'))) return null;
-  const before = document.createRange();
-  before.selectNodeContents(startBlock);
-  before.setEnd(range.startContainer, range.startOffset);
-  const through = document.createRange();
-  through.selectNodeContents(startBlock);
-  through.setEnd(range.endContainer, range.endOffset);
-  const startOffset = before.toString().length;
-  const endOffset = through.toString().length;
-  const blockText = startBlock.textContent || '';
+  // Overlapping records cannot both be shown, so only fresh text can be marked.
+  if ([...startBlock.querySelectorAll('.annotation-highlight,.cloze-gap,.cloze-answer')].some(mark => rangeOverlapsNode(range, mark))) return null;
+  const entries = readingEntries(startBlock);
+  const startOffset = readingOffset(entries, range.startContainer, range.startOffset, 'start');
+  const endOffset = readingOffset(entries, range.endContainer, range.endOffset, 'end');
+  if (endOffset <= startOffset) return null;
+  const blockText = entries.map(entry => entry.text).join('');
   const quote = blockText.slice(startOffset, endOffset);
   if (!quote.trim() || quote.length > 5000) return null;
   return {
@@ -280,27 +326,13 @@ function selectionAnchor(range) {
     endOffset
   };
 }
-function textNodeEntries(block) {
-  const entries = [];
-  let offset = 0;
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent || parent.closest('a,code,button,input,textarea,select,.diagram,.katex')) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    }
-  });
-  let node = walker.nextNode();
-  while (node) {
-    const length = node.nodeValue?.length || 0;
-    entries.push({ node, start: offset, end: offset + length });
-    offset += length;
-    node = walker.nextNode();
-  }
-  return entries;
+function rangeOverlapsNode(range, node) {
+  const nodeRange = document.createRange();
+  nodeRange.selectNodeContents(node);
+  return range.compareBoundaryPoints(Range.END_TO_START, nodeRange) < 0 && range.compareBoundaryPoints(Range.START_TO_END, nodeRange) > 0;
 }
 function candidateBlocks(record) {
-  const blocks = [...article.querySelectorAll('[data-block]')].filter(block => !block.closest('.diagram,.code-block'));
+  const blocks = [...article.querySelectorAll('[data-block]')].filter(block => !block.closest('.diagram'));
   return blocks.sort((a, b) => {
     const aPreferred = String(a.dataset.block) === String(record.blockIndex) && a.tagName.toLowerCase() === record.blockTag;
     const bPreferred = String(b.dataset.block) === String(record.blockIndex) && b.tagName.toLowerCase() === record.blockTag;
@@ -311,20 +343,23 @@ function locateRecord(record) {
   let best = null;
   let bestScore = -Infinity;
   for (const block of candidateBlocks(record)) {
-    const entries = textNodeEntries(block);
-    const text = entries.map(entry => entry.node.nodeValue || '').join('');
+    const entries = readingEntries(block);
+    const text = entries.map(entry => entry.text).join('');
     let offset = text.indexOf(record.quote);
     while (offset >= 0) {
-      let score = 0;
-      if (String(block.dataset.block) === String(record.blockIndex)) score += 20;
-      if (block.tagName.toLowerCase() === record.blockTag) score += 3;
-      if (record.headingId && headingIdForBlock(block) === record.headingId) score += 5;
-      if (record.prefix && text.slice(Math.max(0, offset - record.prefix.length), offset) === record.prefix) score += 12;
-      if (record.suffix && text.slice(offset + record.quote.length, offset + record.quote.length + record.suffix.length) === record.suffix) score += 12;
-      if (Number.isFinite(record.startOffset)) score -= Math.min(3, Math.abs(record.startOffset - offset) / 1000);
-      if (!best || score > bestScore) {
-        best = { block, entries, start: offset, end: offset + record.quote.length };
-        bestScore = score;
+      const end = offset + record.quote.length;
+      if (!crossesAtomic(entries, offset, end)) {
+        let score = 0;
+        if (String(block.dataset.block) === String(record.blockIndex)) score += 20;
+        if (block.tagName.toLowerCase() === record.blockTag) score += 3;
+        if (record.headingId && headingIdForBlock(block) === record.headingId) score += 5;
+        if (record.prefix && text.slice(Math.max(0, offset - record.prefix.length), offset) === record.prefix) score += 12;
+        if (record.suffix && text.slice(end, end + record.suffix.length) === record.suffix) score += 12;
+        if (Number.isFinite(record.startOffset)) score -= Math.min(3, Math.abs(record.startOffset - offset) / 1000);
+        if (!best || score > bestScore) {
+          best = { block, entries, start: offset, end };
+          bestScore = score;
+        }
       }
       offset = text.indexOf(record.quote, offset + Math.max(1, record.quote.length));
     }
@@ -335,34 +370,60 @@ function wrapMatch(match, createMark) {
   const marks = [];
   const entries = match.entries.filter(entry => entry.end > match.start && entry.start < match.end).reverse();
   for (const entry of entries) {
-    const start = Math.max(0, match.start - entry.start);
-    const end = Math.min(entry.end - entry.start, match.end - entry.start);
-    if (start >= end || !entry.node.isConnected) continue;
-    const range = document.createRange();
-    range.setStart(entry.node, start);
-    range.setEnd(entry.node, end);
-    const mark = createMark(entry.node.nodeValue?.slice(start, end) || '');
-    try {
-      range.surroundContents(mark);
-      if (mark.classList.contains('cloze-gap')) mark.textContent = mark.dataset.clozeLabel || '';
-      marks.push(mark);
-    } catch { /* The text node boundary was changed by an overlapping mark. */ }
+    if (!entry.node.isConnected) continue;
+    let mark;
+    if (entry.atomic) {
+      mark = createMark(entry.text);
+      entry.node.before(mark);
+      mark.replaceChildren(entry.node);
+    } else {
+      const start = Math.max(0, match.start - entry.start);
+      const end = Math.min(entry.end - entry.start, match.end - entry.start);
+      if (start >= end) continue;
+      const range = document.createRange();
+      range.setStart(entry.node, start);
+      range.setEnd(entry.node, end);
+      mark = createMark(entry.text.slice(start, end));
+      try { range.surroundContents(mark); }
+      catch { continue; /* The text node boundary was changed by an overlapping mark. */ }
+    }
+    if (mark.classList.contains('cloze-gap')) {
+      // Keep the hidden nodes (text, formula markup) so they can be restored exactly.
+      readingOriginals.set(mark, [...mark.childNodes]);
+      mark.replaceChildren(document.createTextNode(mark.dataset.clozeLabel || ''));
+    }
+    marks.push(mark);
+  }
+  // Multi-node clozes (e.g. highlighted code tokens) render as a single gap pill;
+  // keep trailing segments hidden with their answer/original nodes for copy and restore.
+  marks.reverse();
+  if (marks.length > 1 && marks[0].classList.contains('cloze-gap')) {
+    for (let i = 1; i < marks.length; i += 1) {
+      const oldMark = marks[i];
+      const rest = element('span', 'cloze-gap cloze-gap-continuation');
+      rest.hidden = true;
+      rest.dataset.clozeId = oldMark.dataset.clozeId || '';
+      rest.dataset.answer = oldMark.dataset.answer || '';
+      const original = readingOriginals.get(oldMark);
+      if (original) readingOriginals.set(rest, original);
+      oldMark.replaceWith(rest);
+      marks[i] = rest;
+    }
   }
   return marks;
 }
 function clearReadingDecorations() {
-  const selectors = ['.annotation-highlight', '.cloze-answer', '.cloze-gap'];
-  for (const selector of selectors) {
-    const parents = new Set();
-    for (const mark of [...article.querySelectorAll(selector)]) {
-      const parent = mark.parentNode;
-      if (!parent) continue;
-      parents.add(parent);
-      const text = mark.classList.contains('cloze-gap') ? mark.dataset.answer || '' : mark.textContent || '';
-      mark.replaceWith(document.createTextNode(text));
-    }
-    parents.forEach(parent => parent.normalize());
+  const parents = new Set();
+  for (const mark of [...article.querySelectorAll('.annotation-highlight,.cloze-answer,.cloze-gap')]) {
+    const parent = mark.parentNode;
+    if (!parent) continue;
+    parents.add(parent);
+    const original = readingOriginals.get(mark);
+    if (original) mark.replaceWith(...original);
+    else if (mark.classList.contains('cloze-gap')) mark.replaceWith(document.createTextNode(mark.dataset.answer || ''));
+    else mark.replaceWith(...mark.childNodes);
   }
+  parents.forEach(parent => parent.normalize());
 }
 function createAnnotationRecord(anchor, color, note = '') {
   const now = new Date().toISOString();
@@ -1598,19 +1659,25 @@ article.addEventListener('click', async event => {
   }
   const copy = event.target.closest('.copy-code');
   if (copy) {
-    try { await navigator.clipboard.writeText(copy.closest('.code-block').querySelector('code').textContent); toast('代码已复制'); }
+    // 复制时还原挖空内容，保证剪贴板里是原始代码
+    const code = copy.closest('.code-block').querySelector('code').cloneNode(true);
+    for (const item of code.querySelectorAll('.cloze-gap')) item.replaceWith(document.createTextNode(item.dataset.answer || ''));
+    try { await navigator.clipboard.writeText(code.textContent); toast('代码已复制'); }
     catch { toast('复制失败，请选中代码后手动复制'); }
     return;
   }
   const gap = event.target.closest('.cloze-gap');
   if (gap) {
+    if (gap.closest('a')) event.preventDefault();
     if (!model.review.active) return;
     if (gap.dataset.clozeId !== model.review.queue[model.review.index]) { toast('请按回忆栏顺序完成当前挖空'); return; }
     revealCurrentCloze();
     return;
   }
   const annotationMark = event.target.closest('.annotation-highlight');
-  if (annotationMark && !model.review.active) {
+  // 链接内的高亮：普通点击打开批注，Ctrl/⌘ 点击仍跟随链接
+  if (annotationMark && !model.review.active && !(annotationMark.closest('a') && (event.ctrlKey || event.metaKey))) {
+    if (annotationMark.closest('a')) event.preventDefault();
     const record = model.annotations.find(item => item.id === annotationMark.dataset.annotationId);
     if (record) openAnnotationEditor(record);
     return;

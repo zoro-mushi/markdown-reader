@@ -53,6 +53,14 @@ test('Markdown renders KaTeX math safely without affecting currency or code', ()
   assert.doesNotMatch(unknownLang.html, /class="hljs/);
 });
 
+test('Markdown assigns stable block anchors for annotating headings, code and display math', () => {
+  const output = renderMarkdown('# 标题\n\n段落 [链接](https://example.com) 与 `code`。\n\n```js\nconst a = 1;\n```\n\n```mermaid\ngraph LR\nA-->B\n```\n\n第二段\n\n$$\nx^2\n$$', 'blocks');
+  const blocks = [...output.html.matchAll(/data-block="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(blocks, ['h-0', '0', 'c-0', '1', 'm-0']);
+  assert.match(output.html, /<a [^>]*draggable="false"/);
+  assert.doesNotMatch(output.html, /class="diagram"[^>]*data-block/);
+});
+
 test('Library discovers subdirectories, resolves links and notices external edits and renames', async t => {
   const fixtureData = await fixture(t);
   const { notes, dataDir } = fixtureData;
