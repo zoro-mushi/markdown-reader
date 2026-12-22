@@ -149,8 +149,12 @@ function svgIcon(name, className = '') {
 }
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
-  document.documentElement.dataset.mode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
-  if (article.dataset.diagramMode && article.dataset.diagramMode !== document.documentElement.dataset.mode) refreshDiagramTheme();
+  const effectiveMode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
+  document.documentElement.dataset.mode = effectiveMode;
+  const hljsTheme = $('#hljs-theme');
+  const nextHljsHref = effectiveMode === 'dark' ? '/vendor/hljs/github-dark-dimmed.min.css' : '/vendor/hljs/github.min.css';
+  if (hljsTheme && hljsTheme.getAttribute('href') !== nextHljsHref) hljsTheme.setAttribute('href', nextHljsHref);
+  if (article.dataset.diagramMode && article.dataset.diagramMode !== effectiveMode) refreshDiagramTheme();
   document.documentElement.dataset.accent = accent;
   document.documentElement.style.setProperty('--body-size', `${fontSize}px`);
   $('#font-size').value = fontSize;
@@ -249,7 +253,7 @@ function selectionAnchor(range) {
   const startBlock = startElement.closest('[data-block]');
   const endBlock = endElement.closest('[data-block]');
   if (!startBlock || startBlock !== endBlock || startBlock.closest('.diagram,.code-block') || /^H[1-6]$/.test(startBlock.tagName)) return null;
-  const forbidden = 'a,code,button,input,textarea,select,.diagram,.cloze-answer,.cloze-gap';
+  const forbidden = 'a,code,button,input,textarea,select,.diagram,.katex,.cloze-answer,.cloze-gap';
   if (startElement.closest(forbidden) || endElement.closest(forbidden)) return null;
   const fragment = range.cloneContents();
   if (fragment.querySelector?.(forbidden)) return null;
@@ -282,7 +286,7 @@ function textNodeEntries(block) {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      if (!parent || parent.closest('a,code,button,input,textarea,select,.diagram')) return NodeFilter.FILTER_REJECT;
+      if (!parent || parent.closest('a,code,button,input,textarea,select,.diagram,.katex')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
   });
@@ -1219,7 +1223,18 @@ const DIAGRAM_ZOOM_STEP = 1.25;
 // Inline diagrams never shrink below this just to fit the frame height; taller ones scroll instead.
 const DIAGRAM_READABLE_SCALE = 0.6;
 let diagramRenderRun = 0;
+let diagramExportRun = 0;
 let diagramResizeObserver;
+// Mermaid configuration is global, so renders and exports take turns.
+let mermaidLock = Promise.resolve();
+function withMermaid(task) {
+  const run = mermaidLock.then(task, task);
+  mermaidLock = run.catch(() => {});
+  return run;
+}
+function diagramConfig(mode) {
+  return { startOnLoad: false, securityLevel: 'strict', theme: mode === 'dark' ? 'dark' : 'neutral', fontFamily: getComputedStyle(document.body).fontFamily, suppressErrorRendering: true, maxTextSize: 100000 };
+}
 function clampDiagramScale(value) { return Math.min(DIAGRAM_MAX_SCALE, Math.max(DIAGRAM_MIN_SCALE, Math.round(value * 1000) / 1000)); }
 function diagramNaturalSize(svg) {
   const box = svg.viewBox?.baseVal;
@@ -1341,6 +1356,7 @@ function createDiagramController(figure) {
     else if (action === 'zoom-out') zoomDiagram(controller, controller.scale / DIAGRAM_ZOOM_STEP);
     else if (action === 'fit') fitDiagram(controller);
     else if (action === 'expand') setExpandedDiagram(controller, !figure.classList.contains('is-expanded'));
+    else if (action === 'export-svg' || action === 'export-png') exportDiagram(controller, action.slice(7));
   }));
   viewport.addEventListener('keydown', event => {
     if (event.key === 'Escape' && figure.classList.contains('is-expanded')) { event.preventDefault(); setExpandedDiagram(controller, false); return; }
@@ -1382,11 +1398,27 @@ function createDiagramController(figure) {
   viewport.addEventListener('pointerup', stopDragging);
   viewport.addEventListener('pointercancel', stopDragging);
   viewport.addEventListener('dblclick', () => fitDiagram(controller));
+  // Two-finger pinch zoom on touch screens; one-finger panning stays native scrolling.
+  let pinch = null;
+  const touchDistance = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY) || 1;
+  viewport.addEventListener('touchstart', event => {
+    if (controller.enabled && event.touches.length === 2) pinch = { distance: touchDistance(event.touches), scale: controller.scale };
+  }, { passive: true });
+  viewport.addEventListener('touchmove', event => {
+    if (!pinch || event.touches.length !== 2) return;
+    event.preventDefault();
+    const [a, b] = event.touches;
+    zoomDiagram(controller, pinch.scale * touchDistance(event.touches) / pinch.distance, { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+  }, { passive: false });
+  const endPinch = event => { if (event.touches.length < 2) pinch = null; };
+  viewport.addEventListener('touchend', endPinch);
+  viewport.addEventListener('touchcancel', endPinch);
   observeDiagram(controller);
   fitDiagram(controller);
   return controller;
 }
-async function renderDiagrams(sequence, { rerender = false } = {}) {
+function renderDiagrams(sequence, options = {}) { return withMermaid(() => renderDiagramsNow(sequence, options)); }
+async function renderDiagramsNow(sequence, { rerender = false } = {}) {
   if (!rerender) {
     diagramControllers = [];
     expandedDiagram = null;
@@ -1404,7 +1436,7 @@ async function renderDiagrams(sequence, { rerender = false } = {}) {
     await document.fonts?.ready;
     if (stale()) return;
     const mode = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light';
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: mode === 'dark' ? 'dark' : 'neutral', fontFamily: getComputedStyle(document.body).fontFamily, suppressErrorRendering: true, maxTextSize: 100000 });
+    mermaid.initialize(diagramConfig(mode));
     article.dataset.diagramMode = mode;
     for (let i = 0; i < nodes.length; i++) {
       if (stale()) return;
@@ -1431,6 +1463,72 @@ async function renderDiagrams(sequence, { rerender = false } = {}) {
     return;
   }
   for (const figure of article.querySelectorAll('.diagram[data-diagram-state="rendered"]')) createDiagramController(figure);
+}
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = element('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function diagramFileName(controller, extension) {
+  const index = [...article.querySelectorAll('.diagram')].indexOf(controller.figure) + 1;
+  const title = (model.current?.title || '图形').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || '图形';
+  return `${title}-图${index}.${extension}`;
+}
+async function buildExportSvg(controller) {
+  const source = controller.figure.querySelector('[data-mermaid]')?.dataset.mermaid;
+  const mode = article.dataset.diagramMode === 'dark' ? 'dark' : 'light';
+  const background = getComputedStyle(controller.viewport).backgroundColor;
+  const text = await withMermaid(async () => {
+    const mermaid = await mermaidPromise;
+    // Plain SVG text labels (no foreignObject) keep the file portable and the PNG canvas untainted.
+    mermaid.initialize({ ...diagramConfig(mode), htmlLabels: false, flowchart: { htmlLabels: false } });
+    try { return (await mermaid.render(`diagram-export-${++diagramExportRun}`, source)).svg; }
+    finally { mermaid.initialize(diagramConfig(mode)); }
+  });
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const svg = doc.documentElement;
+  if (doc.querySelector('parsererror') || svg.localName !== 'svg') throw new Error('SVG 解析失败');
+  const box = svg.viewBox.baseVal;
+  const width = Math.ceil(box?.width || controller.natural.width);
+  const height = Math.ceil(box?.height || controller.natural.height);
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', height);
+  svg.style.removeProperty('max-width');
+  const rect = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', box?.x || 0);
+  rect.setAttribute('y', box?.y || 0);
+  rect.setAttribute('width', '100%');
+  rect.setAttribute('height', '100%');
+  rect.setAttribute('fill', background);
+  svg.insertBefore(rect, svg.firstChild);
+  return { markup: new XMLSerializer().serializeToString(svg), width, height };
+}
+async function exportDiagram(controller, format) {
+  if (!controller.enabled) return;
+  try {
+    const { markup, width, height } = await buildExportSvg(controller);
+    const svgBlob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
+    if (format === 'svg') { downloadBlob(svgBlob, diagramFileName(controller, 'svg')); toast('已导出 SVG'); return; }
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const ratio = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+      const canvas = element('canvas');
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const png = await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 生成失败')), 'image/png'));
+      downloadBlob(png, diagramFileName(controller, 'png'));
+      toast('已导出 PNG');
+    } finally { URL.revokeObjectURL(url); }
+  } catch (error) { toast(`导出失败：${error.message}`); }
 }
 async function refreshDiagramTheme() {
   if (!model.current || !article.querySelector('[data-mermaid]')) return;
@@ -1492,6 +1590,12 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
   } finally { if (sequence === model.loadSequence) { restoring = false; model.loading = false; } }
 }
 article.addEventListener('click', async event => {
+  const diagramCopy = event.target.closest('.diagram-copy');
+  if (diagramCopy) {
+    try { await navigator.clipboard.writeText(diagramCopy.closest('.diagram').querySelector('[data-mermaid]').dataset.mermaid); toast('Mermaid 源码已复制'); }
+    catch { toast('复制失败，请展开源码后手动复制'); }
+    return;
+  }
   const copy = event.target.closest('.copy-code');
   if (copy) {
     try { await navigator.clipboard.writeText(copy.closest('.code-block').querySelector('code').textContent); toast('代码已复制'); }
@@ -1534,7 +1638,7 @@ function searchDocument() {
   clearMatches();
   const query = $('#find-query').value.trim().toLocaleLowerCase();
   if (!query) return;
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement.closest('.diagram,button,script,style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement.closest('.diagram,.katex,button,script,style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {

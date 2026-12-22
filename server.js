@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { Library, isInside } from './lib/library.js';
 
 const base = path.dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.ico': 'image/x-icon', '.bmp': 'image/bmp' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 export async function createReader({ dataDir = path.join(base, '.reader-data') } = {}) {
   const library = await new Library(dataDir).init();
   const token = randomBytes(24).toString('hex');
@@ -21,7 +21,7 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http: https:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const expectedHost = `127.0.0.1:${server.address().port}`;
       if (req.headers.host !== expectedHost || (req.headers.origin && req.headers.origin !== `http://${expectedHost}`)) return send(res, 403, { error: '只允许本地阅读器访问' });
@@ -46,9 +46,14 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
       if (url.pathname === '/api/library') { await library.scan(); return send(res, 200, library.snapshot()); }
       if (url.pathname === '/api/document') return send(res, 200, await library.document(url.searchParams.get('id')));
       if (url.pathname === '/api/asset') return await file(res, await library.asset(url.searchParams.get('doc'), url.searchParams.get('path') || ''));
-      const vendor = '/vendor/mermaid/';
-      const root = url.pathname.startsWith(vendor) ? path.join(base, 'node_modules/mermaid/dist') : path.join(base, 'public');
-      const relative = url.pathname.startsWith(vendor) ? url.pathname.slice(vendor.length) : url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const vendorRoots = [
+        ['/vendor/mermaid/', path.join(base, 'node_modules/mermaid/dist')],
+        ['/vendor/katex/', path.join(base, 'node_modules/katex/dist')],
+        ['/vendor/hljs/', path.join(base, 'node_modules/highlight.js/styles')]
+      ];
+      const match = vendorRoots.find(([prefix]) => url.pathname.startsWith(prefix));
+      const root = match ? match[1] : path.join(base, 'public');
+      const relative = match ? url.pathname.slice(match[0].length) : url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       const resolved = path.resolve(root, decodeURIComponent(relative));
       if (!isInside(root, resolved)) return send(res, 403, { error: '路径不可访问' });
       await file(res, resolved);

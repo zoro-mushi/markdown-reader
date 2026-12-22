@@ -31,8 +31,26 @@ test('Markdown preserves structure, escapes HTML and produces unique heading anc
   assert.match(output.html, /class="diagram-viewport"/);
   assert.match(output.html, /data-diagram-action="zoom-in"/);
   assert.match(output.html, /data-diagram-action="expand"/);
+  assert.match(output.html, /diagram-copy/);
+  assert.match(output.html, /data-diagram-action="export-svg"/);
+  assert.match(output.html, /data-diagram-action="export-png"/);
   assert.match(output.html, /copy-code/);
+  assert.match(output.html, /class="hljs language-js"/);
+  assert.match(output.html, /hljs-built_in|hljs-title|hljs-variable|hljs-string/);
+  assert.doesNotMatch(output.html, /<pre><pre>/);
   assert.doesNotMatch(output.html, /title: 自定义标题/);
+});
+
+test('Markdown renders KaTeX math safely without affecting currency or code', () => {
+  const output = renderMarkdown('# 公式 $x^2$\n\n行内 $E=mc^2$ 与 \\(a+b\\)。\n\n价格 $100 和 $200，代码 `$a+b$`。\n\n$$\n\\frac{1}{2}\n$$\n\n错误 $\\notarealcommand{x}$。', 'math');
+  assert.match(output.html, /class="katex"/);
+  assert.match(output.html, /class="katex-display"/);
+  assert.match(output.html, /价格 \$100 和 \$200/);
+  assert.match(output.html, /<code>\$a\+b\$<\/code>/);
+  assert.equal(output.headings[0].text, '公式 x^2');
+  const unknownLang = renderMarkdown('```notalang\nconst x = 1;\n```', 'code');
+  assert.match(unknownLang.html, /const x = 1;/);
+  assert.doesNotMatch(unknownLang.html, /class="hljs/);
 });
 
 test('Library discovers subdirectories, resolves links and notices external edits and renames', async t => {
@@ -91,8 +109,19 @@ test('HTTP serves reader and local Mermaid, authenticates writes and blocks fore
   const origin = `http://127.0.0.1:${server.address().port}`;
   const bootstrap = await (await fetch(`${origin}/api/bootstrap`)).json();
   assert.ok(bootstrap.token);
-  assert.equal((await fetch(`${origin}/`)).status, 200);
+  const home = await fetch(`${origin}/`);
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get('content-security-policy') || '', /img-src[^;]*blob:/);
   assert.equal((await fetch(`${origin}/vendor/mermaid/mermaid.esm.min.mjs`)).status, 200);
+  const katexCss = await fetch(`${origin}/vendor/katex/katex.min.css`);
+  assert.equal(katexCss.status, 200);
+  assert.match(katexCss.headers.get('content-type') || '', /text\/css/);
+  const katexFont = await fetch(`${origin}/vendor/katex/fonts/KaTeX_Main-Regular.woff2`);
+  assert.equal(katexFont.status, 200);
+  assert.match(katexFont.headers.get('content-type') || '', /font\/woff2/);
+  assert.equal((await fetch(`${origin}/vendor/hljs/github.min.css`)).status, 200);
+  assert.equal((await fetch(`${origin}/vendor/hljs/github-dark-dimmed.min.css`)).status, 200);
+  assert.equal((await fetch(`${origin}/vendor/katex/%2e%2e%2f%2e%2e%2fpackage.json`)).status, 403);
   assert.equal((await fetch(`${origin}/api/bootstrap`, { headers: { Origin: 'https://example.com' } })).status, 403);
   assert.equal((await fetch(`${origin}/api/roots`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: notes }) })).status, 403);
   const post = (route, values) => fetch(`${origin}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reader-Token': bootstrap.token }, body: JSON.stringify(values) });
