@@ -1286,6 +1286,8 @@ const DIAGRAM_READABLE_SCALE = 0.6;
 let diagramRenderRun = 0;
 let diagramExportRun = 0;
 let diagramResizeObserver;
+let diagramResizeFrame = 0;
+const pendingDiagramResizes = new Set();
 // Mermaid configuration is global, so renders and exports take turns.
 let mermaidLock = Promise.resolve();
 function withMermaid(task) {
@@ -1413,7 +1415,18 @@ function observeDiagram(controller) {
       if (width === target.observedWidth && height === target.observedHeight) continue;
       target.observedWidth = width;
       target.observedHeight = height;
-      fitDiagram(target);
+      pendingDiagramResizes.add(target);
+    }
+    if (pendingDiagramResizes.size && !diagramResizeFrame) {
+      // Defer layout writes out of the ResizeObserver callback to avoid loop notifications.
+      diagramResizeFrame = requestAnimationFrame(() => {
+        diagramResizeFrame = 0;
+        const targets = [...pendingDiagramResizes];
+        pendingDiagramResizes.clear();
+        for (const target of targets) {
+          if (target.fitted && target.enabled && target.viewport.isConnected) fitDiagram(target);
+        }
+      });
     }
   });
   diagramResizeObserver.observe(controller.viewport);
@@ -1508,6 +1521,8 @@ async function renderDiagramsNow(sequence, { rerender = false } = {}) {
     expandedDiagram = null;
     document.body.classList.remove('diagram-expanded');
     diagramResizeObserver?.disconnect();
+    if (diagramResizeFrame) { cancelAnimationFrame(diagramResizeFrame); diagramResizeFrame = 0; }
+    pendingDiagramResizes.clear();
   }
   const nodes = [...article.querySelectorAll('[data-mermaid]')];
   if (!nodes.length) return;
