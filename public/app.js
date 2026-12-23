@@ -1296,6 +1296,29 @@ function withMermaid(task) {
 function diagramConfig(mode) {
   return { startOnLoad: false, securityLevel: 'strict', theme: mode === 'dark' ? 'dark' : 'neutral', fontFamily: getComputedStyle(document.body).fontFamily, suppressErrorRendering: true, maxTextSize: 100000 };
 }
+// Mermaid 11 checks div.getBoundingClientRect().width === wrappingWidth strictly (#7794/#8608),
+// skipping text wrap under fractional DPR or browser zoom (e.g. 200.000015px vs 200px).
+async function renderMermaidSvg(mermaid, id, source) {
+  const containerId = `d${id}`;
+  const original = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (...args) {
+    const rect = original.apply(this, args);
+    if (
+      this.localName === 'div' &&
+      this.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+      this.parentElement?.localName.toLowerCase() === 'foreignobject' &&
+      this.style.whiteSpace === 'nowrap' &&
+      /^\d+(?:\.\d+)?px$/.test(this.style.maxWidth) &&
+      document.getElementById(containerId)?.contains(this)
+    ) {
+      const maxWidth = parseFloat(this.style.maxWidth);
+      if (Math.abs(rect.width - maxWidth) < 0.5) return new DOMRect(rect.x, rect.y, maxWidth, rect.height);
+    }
+    return rect;
+  };
+  try { return await mermaid.render(id, source); }
+  finally { Element.prototype.getBoundingClientRect = original; }
+}
 function clampDiagramScale(value) { return Math.min(DIAGRAM_MAX_SCALE, Math.max(DIAGRAM_MIN_SCALE, Math.round(value * 1000) / 1000)); }
 function diagramNaturalSize(svg) {
   const box = svg.viewBox?.baseVal;
@@ -1504,7 +1527,7 @@ async function renderDiagramsNow(sequence, { rerender = false } = {}) {
       const node = nodes[i];
       const figure = node.closest('.diagram');
       try {
-        const result = await mermaid.render(`diagram-${sequence}-${run}-${i}`, node.dataset.mermaid);
+        const result = await renderMermaidSvg(mermaid, `diagram-${sequence}-${run}-${i}`, node.dataset.mermaid);
         if (stale()) return;
         node.innerHTML = result.svg;
         setDiagramState(figure, 'rendered', '已渲染');
