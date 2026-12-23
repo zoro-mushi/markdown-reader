@@ -1,3 +1,6 @@
+import { initReadingPanel } from './reading-panel.js';
+import { createReadingStore } from './reading-store.js';
+import { initFormulaCopy, formulaMarkdown } from './formula-copy.js';
 import { initReaderTools } from './reader-tools.js';
 import { initSidebarWidths } from './sidebar-widths.js';
 
@@ -51,8 +54,6 @@ const model = {
   annotations: [],
   clozes: [],
   pendingSelection: null,
-  editingAnnotationId: null,
-  editingClozeId: null,
   review: { active: false, queue: [], index: 0, revealed: new Set() }
 };
 let toastTimer, progressTimer, preferenceTimer, findTimer, selectionTimer;
@@ -173,6 +174,8 @@ const tools = initReaderTools({
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
 });
 
+initFormulaCopy(article, pane, toast);
+
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
   const effectiveMode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
@@ -212,47 +215,15 @@ $('#confirm-dialog').addEventListener('close', () => {
   $('#confirm-dialog').returnValue = '';
   resolve?.(accepted);
 });
-const annotationColors = new Set(['yellow', 'green', 'red']);
 const annotationColorLabels = { yellow: '黄色', green: '绿色', red: '红色' };
-function recordStorageKey(kind, id) { return `moye_${kind}:${id}`; }
 function displayQuote(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
-function stripRecordRuntime(record) {
-  const copy = { ...record };
-  delete copy.__resolved;
-  return copy;
-}
-function loadRecordSet(kind, id) {
-  try {
-    const raw = localStorage.getItem(recordStorageKey(kind, id));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    const property = kind === 'annotations' ? 'annotations' : 'clozes';
-    const records = Array.isArray(parsed) ? parsed : parsed && parsed[property];
-    if (!Array.isArray(records)) return [];
-    return records.filter(record => record && typeof record.id === 'string' && typeof record.quote === 'string' && record.quote.trim() && record.quote.length <= 5000).map(record => ({
-      ...record,
-      color: kind === 'annotations' && annotationColors.has(record.color) ? record.color : 'yellow',
-      note: kind === 'annotations' && typeof record.note === 'string' ? record.note.slice(0, 2000) : '',
-      hint: kind === 'clozes' && typeof record.hint === 'string' ? record.hint.slice(0, 500) : '',
-      grade: kind === 'clozes' && ['remembered', 'uncertain', 'forgotten'].includes(record.grade) ? record.grade : ''
-    }));
-  } catch {
-    return [];
-  }
-}
-function persistRecordSet(kind, records) {
-  if (!model.current) return false;
-  try {
-    localStorage.setItem(recordStorageKey(kind, model.current.id), JSON.stringify(records.map(stripRecordRuntime)));
-    return true;
-  } catch {
-    toast(`浏览器未能保存${kind === 'annotations' ? '标注' : '挖空'}，请检查本地存储空间`);
-    return false;
-  }
-}
+const store = createReadingStore({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value)
+}, setStorageWarning);
 function loadReadingRecords(id) {
-  model.annotations = loadRecordSet('annotations', id);
-  model.clozes = loadRecordSet('clozes', id);
+  model.annotations = store.load('annotations', id);
+  model.clozes = store.load('clozes', id);
   updateReadingCounts();
 }
 function updateReadingCounts() {
@@ -261,9 +232,7 @@ function updateReadingCounts() {
   $('#annotation-count').hidden = !annotationCount;
   $('#cloze-count').hidden = !clozeCount;
   $('#annotation-count').textContent = String(annotationCount);
-  $('#annotation-dialog-count').textContent = `${annotationCount} 条`;
   $('#cloze-count').textContent = String(clozeCount);
-  $('#cloze-dialog-count').textContent = `${clozeCount} 条`;
 }
 function elementForNode(node) { return node && node.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement; }
 function headingIdForBlock(block) {
@@ -280,12 +249,7 @@ const READING_EXCLUDED = 'button:not(.cloze-gap),input,textarea,select,.diagram,
 const readingOriginals = new WeakMap();
 function atomicReadingText(node) {
   if (node.classList.contains('cloze-gap')) return node.dataset.answer || '';
-  if (node.classList.contains('katex')) {
-    const tex = (node.querySelector('annotation[encoding="application/x-tex"]')?.textContent || node.textContent || '').trim();
-    return node.closest('.katex-display') ? `$$${tex}$$` : `$${tex}$`;
-  }
-  if (node.classList.contains('katex-error')) return `$${(node.textContent || '').trim()}$`;
-  return null;
+  return formulaMarkdown(node);
 }
 function readingEntries(block) {
   const entries = [];
@@ -471,22 +435,19 @@ function applyReadingRecord(record, type, occupiedByBlock) {
       const mark = element('mark', `annotation-highlight annotation-${record.color}`);
       mark.dataset.annotationId = record.id;
       mark.dataset.annotationColor = record.color;
+      mark.dataset.kind = record.note ? 'note' : 'highlight';
       mark.tabIndex = 0;
       mark.setAttribute('role', 'button');
       mark.setAttribute('aria-label', `打开批注：${displayQuote(record.quote).slice(0, 60)}`);
       return mark;
     }
-    if (!model.review.active) {
-      const gap = element('span', 'cloze-gap cloze-gap-static', '挖空');
-      gap.dataset.clozeId = record.id;
-      gap.dataset.answer = segment;
-      gap.dataset.clozeLabel = '挖空';
-      gap.setAttribute('aria-label', '挖空内容，进入回忆模式后揭晓');
-      return gap;
-    }
-    if (model.review.revealed.has(record.id)) {
+    if (!model.review.active || model.review.revealed.has(record.id)) {
       const answer = element('span', 'cloze-answer');
       answer.dataset.clozeId = record.id;
+      if (!model.review.active || model.review.free) {
+        answer.tabIndex = 0;
+        answer.setAttribute('role', 'button');
+      }
       return answer;
     }
     const label = record.hint ? `提示：${record.hint}` : '点击揭晓';
@@ -511,209 +472,17 @@ function renderReadingDecorations() {
   model.annotations.forEach(record => applyReadingRecord(record, 'annotation', occupiedByBlock));
   model.clozes.forEach(record => applyReadingRecord(record, 'cloze', occupiedByBlock));
   updateReadingCounts();
-  if ($('#annotation-dialog').open) renderAnnotationList();
-  if ($('#cloze-dialog').open) renderClozeList();
+  readingPanel.refresh();
   if (searchWasOpen) searchDocument();
 }
-function formatRecordDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '未知时间' : date.toLocaleDateString('zh-CN');
-}
-function recordMarks(id, selector) {
-  return [...article.querySelectorAll(selector)].filter(mark => mark.dataset.annotationId === id || mark.dataset.clozeId === id);
-}
-function jumpToRecord(record, selector) {
-  const marks = recordMarks(record.id, selector);
-  if (!marks.length) { toast('这条记录暂时无法在当前正文中定位'); return; }
-  marks[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-  marks.forEach(mark => mark.classList.add('is-targeted'));
-  setTimeout(() => marks.forEach(mark => mark.classList.remove('is-targeted')), 1600);
-}
-function renderAnnotationList() {
-  const list = $('#annotation-list');
-  list.replaceChildren();
-  updateReadingCounts();
-  const filter = $('#annotation-filter').value;
-  const records = model.annotations.filter(record => filter === 'all' || (filter === 'unresolved' ? !record.__resolved : record.color === filter));
-  if (!records.length) {
-    list.append(element('li', 'annotation-empty', model.annotations.length ? '当前筛选条件下没有标注' : '选择正文文字后即可添加高亮或批注'));
-    return;
-  }
-  for (const record of records) {
-    const item = element('li', `annotation-card${record.__resolved ? '' : ' is-unresolved'}`);
-    item.dataset.annotationId = record.id;
-    item.dataset.color = record.color;
-    const quote = element('button', 'annotation-card-quote', `“${displayQuote(record.quote)}”`);
-    quote.type = 'button';
-    quote.addEventListener('click', () => jumpToRecord(record, '.annotation-highlight'));
-    const note = element('p', 'annotation-card-note', record.note || '仅高亮');
-    const meta = element('p', 'annotation-card-meta', `${record.__resolved ? '已定位' : '待修复'} · ${annotationColorLabels[record.color]} · ${formatRecordDate(record.updatedAt)}`);
-    const actions = element('div', 'annotation-card-actions');
-    const jump = element('button', 'annotation-card-action', '跳转');
-    const edit = element('button', 'annotation-card-action', '编辑');
-    const remove = element('button', 'annotation-card-action', '删除');
-    jump.type = edit.type = remove.type = 'button';
-    jump.addEventListener('click', () => jumpToRecord(record, '.annotation-highlight'));
-    edit.addEventListener('click', () => openAnnotationEditor(record));
-    remove.addEventListener('click', async () => {
-      if (!await confirmInApp('删除后无法从当前浏览器恢复这条标注。', { title: '删除标注', confirmText: '删除' })) return;
-      model.annotations = model.annotations.filter(itemValue => itemValue.id !== record.id);
-      persistRecordSet('annotations', model.annotations);
-      renderReadingDecorations();
-      renderAnnotationList();
-      toast('标注已删除');
-    });
-    actions.append(jump, edit, remove);
-    item.append(quote, note, meta, actions);
-    list.append(item);
-  }
-}
-function renderClozeList() {
-  const list = $('#cloze-list');
-  list.replaceChildren();
-  updateReadingCounts();
-  if (!model.clozes.length) {
-    list.append(element('li', 'cloze-empty', '选择正文中的关键概念、条件或步骤，再点击“挖空”。'));
-    return;
-  }
-  for (const record of model.clozes) {
-    const item = element('li', `cloze-card${record.__resolved ? '' : ' is-unresolved'}`);
-    item.dataset.clozeId = record.id;
-    const quoteLength = Array.from(record.quote || '').length;
-    const quote = element('button', 'cloze-card-quote', `挖空内容（${quoteLength} 字）`);
-   quote.type = 'button';
-    quote.setAttribute('aria-label', '跳转到这条挖空在正文中的位置');
-    quote.title = '点击跳转到正文中的挖空位置';
-   quote.addEventListener('click', () => jumpToRecord(record, '.cloze-answer,.cloze-gap'));
-    const hint = element('p', 'cloze-card-hint', record.hint ? `提示：${record.hint}` : '没有提示');
-    const grade = element('p', 'cloze-card-meta', `${record.__resolved ? '已定位' : '待修复'} · ${record.grade ? ({ remembered: '已记住', uncertain: '不确定', forgotten: '忘记' }[record.grade]) : '未复习'} · ${formatRecordDate(record.updatedAt)}`);
-    const actions = element('div', 'cloze-card-actions');
-    const jump = element('button', 'annotation-card-action', '跳转');
-    const edit = element('button', 'annotation-card-action', '提示');
-    const remove = element('button', 'annotation-card-action', '删除');
-    jump.type = edit.type = remove.type = 'button';
-    jump.addEventListener('click', () => jumpToRecord(record, '.cloze-answer,.cloze-gap'));
-    edit.addEventListener('click', () => openClozeEditor(record));
-    remove.addEventListener('click', async () => {
-      if (!await confirmInApp('删除后无法从当前浏览器恢复这条挖空。', { title: '删除挖空', confirmText: '删除' })) return;
-      model.clozes = model.clozes.filter(itemValue => itemValue.id !== record.id);
-      persistRecordSet('clozes', model.clozes);
-      renderReadingDecorations();
-      renderClozeList();
-      toast('挖空已删除');
-    });
-    actions.append(jump, edit, remove);
-    item.append(quote, hint, grade, actions);
-    list.append(item);
-  }
-}
-function setAnnotationEditorColor(color) {
-  const selected = annotationColors.has(color) ? color : 'yellow';
-  document.querySelectorAll('[data-annotation-color]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.annotationColor === selected)));
-  $('#annotation-form').dataset.color = selected;
-}
-function closeAnnotationEditor() {
-  $('#annotation-form').hidden = true;
-  $('#annotation-list').hidden = false;
-  $('#annotation-error').textContent = '';
-  model.pendingSelection = null;
-  model.editingAnnotationId = null;
-}
-function openAnnotationEditor(record = null, anchor = null) {
-  if (!model.current) { toast('请先打开一篇文档'); return; }
-  hideSelectionToolbar(false);
-  dismissToast();
-  model.editingAnnotationId = record?.id || null;
-  model.pendingSelection = anchor;
-  $('#annotation-error').textContent = '';
-  $('#annotation-list').hidden = true;
-  $('#annotation-form').hidden = false;
-  $('#annotation-quote').textContent = displayQuote(record?.quote || anchor?.quote || '');
-  $('#annotation-note').value = record?.note || '';
-  setAnnotationEditorColor(record?.color || 'yellow');
-  const dialog = $('#annotation-dialog');
-  if (!dialog.open) dialog.showModal();
-  $('#annotation-note').focus();
-}
-function openAnnotationDialog() {
-  if (!model.current) { toast('请先打开一篇文档'); return; }
-  if (model.review.active) return;
-  hideSelectionToolbar();
-  dismissToast();
-  closeAnnotationEditor();
-  renderAnnotationList();
-  $('#annotation-dialog').showModal();
-}
-function saveAnnotation() {
-  if (!model.current) return;
-  const note = $('#annotation-note').value.trim();
-  const color = $('#annotation-form').dataset.color || 'yellow';
-  if (model.editingAnnotationId) {
-    const record = model.annotations.find(item => item.id === model.editingAnnotationId);
-    if (record) { record.note = note; record.color = color; record.updatedAt = new Date().toISOString(); }
-  } else if (model.pendingSelection) {
-    if (model.annotations.length >= 10000) { $('#annotation-error').textContent = '标注数量已达到 10,000 条上限'; return; }
-    model.annotations.push(createAnnotationRecord(model.pendingSelection, color, note));
-  } else {
-    $('#annotation-error').textContent = '请先从正文中选择文字';
-    return;
-  }
-  persistRecordSet('annotations', model.annotations);
-  closeAnnotationEditor();
-  renderReadingDecorations();
-  renderAnnotationList();
-  toast('标注已保存');
-}
-function openClozeEditor(record = null, anchor = null) {
-  if (!model.current) { toast('请先打开一篇文档'); return; }
-  hideSelectionToolbar(false);
-  dismissToast();
-  model.editingClozeId = record?.id || null;
-  model.pendingSelection = anchor;
-  $('#cloze-error').textContent = '';
-  $('#cloze-list').hidden = true;
-  $('#cloze-form').hidden = false;
-  $('#cloze-quote').textContent = displayQuote(record?.quote || anchor?.quote || '');
-  $('#cloze-hint').value = record?.hint || '';
-  const dialog = $('#cloze-dialog');
-  if (!dialog.open) dialog.showModal();
-  $('#cloze-hint').focus();
-}
-function closeClozeEditor() {
-  $('#cloze-form').hidden = true;
-  $('#cloze-list').hidden = false;
-  $('#cloze-error').textContent = '';
-  model.pendingSelection = null;
-  model.editingClozeId = null;
-}
-function openClozeDialog() {
-  if (!model.current) { toast('请先打开一篇文档'); return; }
-  if (model.review.active) { stopClozeReview(); return; }
-  hideSelectionToolbar();
-  dismissToast();
-  closeClozeEditor();
-  renderClozeList();
-  $('#cloze-dialog').showModal();
-}
-function saveCloze() {
-  if (!model.current) return;
-  const hint = $('#cloze-hint').value.trim();
-  if (model.editingClozeId) {
-    const record = model.clozes.find(item => item.id === model.editingClozeId);
-    if (record) { record.hint = hint; record.updatedAt = new Date().toISOString(); }
-  } else if (model.pendingSelection) {
-    if (model.clozes.length >= 10000) { $('#cloze-error').textContent = '挖空数量已达到 10,000 条上限'; return; }
-    model.clozes.push(createClozeRecord(model.pendingSelection, hint));
-  } else {
-    $('#cloze-error').textContent = '请先从正文中选择文字';
-    return;
-  }
-  persistRecordSet('clozes', model.clozes);
-  closeClozeEditor();
-  renderReadingDecorations();
-  renderClozeList();
-  toast('挖空已保存');
-}
+const readingPanel = initReadingPanel({
+  model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
+  capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind,
+  createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
+});
+document.addEventListener('reader-navigate', event => {
+  if (!readingPanel.canLeave()) event.preventDefault();
+});
 function clearBrowserSelection() {
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
@@ -751,93 +520,12 @@ function captureSelection() {
 function saveDirectHighlight(color) {
   if (!model.pendingSelection || !model.current) return;
   if (model.annotations.length >= 10000) { toast('标注数量已达到 10,000 条上限'); return; }
-  model.annotations.push(createAnnotationRecord(model.pendingSelection, color, ''));
-  persistRecordSet('annotations', model.annotations);
+  const record = createAnnotationRecord(model.pendingSelection, color);
+  if (!readingPanel.save('annotations', record.id, record)) return;
   hideSelectionToolbar();
   clearBrowserSelection();
   renderReadingDecorations();
   toast(`${annotationColorLabels[color]}高亮已保存`);
-}
-function currentReviewCloze() {
-  const id = model.review.queue[model.review.index];
-  return model.clozes.find(record => record.id === id) || null;
-}
-function updateClozeReviewUi() {
-  const current = currentReviewCloze();
-  const hasQueue = model.review.queue.length > 0;
-  $('#cloze-review-progress').textContent = current ? `${model.review.index + 1} / ${model.review.queue.length} · ${displayQuote(current.quote).slice(0, 32)}` : '没有可复习的挖空';
-  $('#cloze-reveal').disabled = !current || model.review.revealed.has(current.id);
-  document.querySelectorAll('[data-cloze-grade]').forEach(button => { button.disabled = !current || !model.review.revealed.has(current.id); });
-  $('#cloze-next').disabled = !hasQueue;
-}
-function focusCurrentCloze() {
-  const current = currentReviewCloze();
-  if (!current) return;
-  requestAnimationFrame(() => {
-    const target = article.querySelector(`.cloze-gap[data-cloze-id="${CSS.escape(current.id)}"]`);
-    if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.focus({ preventScroll: true });
-  });
-}
-function syncReviewMode() {
-  const active = model.review.active;
-  $('#annotation-button').disabled = active;
-  $('#find-button').disabled = active;
-  if (active) { hideSelectionToolbar(); closeFind(); }
-  $('#cloze-review-bar').hidden = !active;
-}
-function resetClozeReview() {
-  model.review = { active: false, queue: [], index: 0, revealed: new Set() };
-  $('#cloze-review-bar').hidden = true;
-  $('#annotation-button').disabled = false;
-  $('#find-button').disabled = false;
-}
-function stopClozeReview(showToast = false) {
-  const wasActive = model.review.active;
-  resetClozeReview();
-  renderReadingDecorations();
-  if (showToast && wasActive) toast('已退出回忆模式');
-}
-function startClozeReview(retry = false) {
-  if (!model.current) { toast('请先打开一篇文档'); return; }
-  const queue = model.clozes.filter(record => record.__resolved && (!retry || record.grade === 'forgotten' || record.grade === 'uncertain')).map(record => record.id);
-  if (!queue.length) { toast(retry ? '暂无需要重练的错项' : '暂无可复习的挖空'); return; }
-  model.review = { active: true, queue, index: 0, revealed: new Set() };
-  $('#cloze-dialog').close();
-  syncReviewMode();
-  renderReadingDecorations();
-  updateClozeReviewUi();
-  focusCurrentCloze();
-}
-function advanceClozeReview() {
-  if (!model.review.active) return;
-  if (model.review.index >= model.review.queue.length - 1) {
-    stopClozeReview();
-    toast('本轮回忆完成');
-    return;
-  }
-  model.review.index += 1;
-  model.review.revealed.clear();
-  renderReadingDecorations();
-  updateClozeReviewUi();
-  focusCurrentCloze();
-}
-function revealCurrentCloze() {
-  const current = currentReviewCloze();
-  if (!current) return;
-  model.review.revealed.add(current.id);
-  renderReadingDecorations();
-  updateClozeReviewUi();
-  document.querySelector('[data-cloze-grade="remembered"]')?.focus();
-}
-function gradeCurrentCloze(grade) {
-  const current = currentReviewCloze();
-  if (!current || !model.review.revealed.has(current.id)) return;
-  current.grade = grade;
-  current.updatedAt = new Date().toISOString();
-  persistRecordSet('clozes', model.clozes);
-  advanceClozeReview();
 }
 function showFolderDialog() { $('#folder-error').textContent = ''; $('#folder-dialog').showModal(); $('#folder-path').focus(); }
 $('#add-folder').addEventListener('click', showFolderDialog);
@@ -980,7 +668,7 @@ async function removeRootFolder(root) {
       tools.sync();
       model.annotations = [];
       model.clozes = [];
-      resetClozeReview();
+      readingPanel.reset();
       updateReadingCounts();
       $('#document-view').hidden = true;
       $('#empty-state').hidden = false;
@@ -1292,12 +980,13 @@ window.addEventListener('pagehide', () => { clearTimeout(progressTimer); persist
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistPosition(); });
 
 function goToAnchor(anchor) {
+  if (!readingPanel.canLeave()) return;
+  if (innerWidth <= 950 && document.body.classList.contains('toc-mobile')) readingPanel.close();
   let decoded;
   try { decoded = decodeURIComponent(anchor); } catch { decoded = anchor; }
   const target = document.getElementById(`md-${decoded}`) || document.getElementById(decoded);
   if (!target || !article.contains(target)) { toast('文档中没有找到该章节'); return; }
   pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
-  document.body.classList.remove('toc-mobile');
   updateProgress();
 }
 function renderToc(headings) {
@@ -1670,10 +1359,11 @@ async function refreshDiagramTheme() {
   if (position && !restoring) restorePosition(position);
 }
 async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
+  if (!readingPanel.canLeave()) return;
   const sequence = ++model.loadSequence;
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
   if (sequence !== model.loadSequence) return;
-  if (model.review.active) resetClozeReview();
+  readingPanel.reset();
   hideSelectionToolbar();
   const position = refresh ? capturePosition() : null;
   model.loading = true;
@@ -1686,6 +1376,10 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     $('#empty-state').hidden = true;
     $('#document-view').hidden = false;
     article.innerHTML = data.html;
+    for (const formula of article.querySelectorAll('eq, eqn')) {
+      formula.tabIndex = 0;
+      formula.setAttribute('aria-label', '数学公式，按 Enter 打开复制选项');
+    }
     article.querySelectorAll('table').forEach(table => { const wrapper = element('div', 'table-scroll'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', '数据表格'); table.replaceWith(wrapper); wrapper.append(table); });
     $('#breadcrumb').textContent = data.relativePath.split(/[/\\]/).join('  ›  ');
     $('#breadcrumb').title = data.path;
@@ -1715,7 +1409,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     tools.sync();
     model.annotations = [];
     model.clozes = [];
-    resetClozeReview();
+    readingPanel.reset();
     updateReadingCounts();
     article.replaceChildren(element('h1', '', '暂时无法打开文档'), element('p', '', error.message));
     $('#empty-state').hidden = true;
@@ -1743,22 +1437,7 @@ article.addEventListener('click', async event => {
     catch { toast('复制失败，请选中代码后手动复制'); }
     return;
   }
-  const gap = event.target.closest('.cloze-gap');
-  if (gap) {
-    if (gap.closest('a')) event.preventDefault();
-    if (!model.review.active) return;
-    if (gap.dataset.clozeId !== model.review.queue[model.review.index]) { toast('请按回忆栏顺序完成当前挖空'); return; }
-    revealCurrentCloze();
-    return;
-  }
-  const annotationMark = event.target.closest('.annotation-highlight');
-  // 链接内的高亮：普通点击打开批注，Ctrl/⌘ 点击仍跟随链接
-  if (annotationMark && !model.review.active && !(annotationMark.closest('a') && (event.ctrlKey || event.metaKey))) {
-    if (annotationMark.closest('a')) event.preventDefault();
-    const record = model.annotations.find(item => item.id === annotationMark.dataset.annotationId);
-    if (record) openAnnotationEditor(record);
-    return;
-  }
+  if (readingPanel.handleMark(event)) return;
   const link = event.target.closest('a');
   if (!link) return;
   const url = new URL(link.href, location.href);
@@ -1822,22 +1501,6 @@ $('#find-query').addEventListener('input', () => { clearTimeout(findTimer); find
 $('#find-query').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); selectMatch(model.matchIndex + (event.shiftKey ? -1 : 1)); } });
 $('#find-previous').addEventListener('click', () => selectMatch(model.matchIndex - 1));
 $('#find-next').addEventListener('click', () => selectMatch(model.matchIndex + 1));
-$('#annotation-button').addEventListener('click', openAnnotationDialog);
-$('#cloze-button').addEventListener('click', openClozeDialog);
-$('#annotation-filter').addEventListener('change', renderAnnotationList);
-document.querySelectorAll('[data-annotation-color]').forEach(button => button.addEventListener('click', () => setAnnotationEditorColor(button.dataset.annotationColor)));
-$('#annotation-form').addEventListener('submit', event => { event.preventDefault(); saveAnnotation(); });
-$('#annotation-cancel').addEventListener('click', closeAnnotationEditor);
-$('#annotation-dialog').addEventListener('close', closeAnnotationEditor);
-$('#cloze-form').addEventListener('submit', event => { event.preventDefault(); saveCloze(); });
-$('#cloze-cancel').addEventListener('click', closeClozeEditor);
-$('#cloze-dialog').addEventListener('close', closeClozeEditor);
-$('#cloze-start').addEventListener('click', () => startClozeReview(false));
-$('#cloze-retry').addEventListener('click', () => startClozeReview(true));
-$('#cloze-reveal').addEventListener('click', revealCurrentCloze);
-$('#cloze-next').addEventListener('click', advanceClozeReview);
-$('#cloze-exit').addEventListener('click', () => stopClozeReview(true));
-document.querySelectorAll('[data-cloze-grade]').forEach(button => button.addEventListener('click', () => gradeCurrentCloze(button.dataset.clozeGrade)));
 const selectionToolbar = $('#selection-toolbar');
 selectionToolbar.addEventListener('pointerdown', event => event.preventDefault());
 selectionToolbar.querySelectorAll('[data-highlight-color]').forEach(button => button.addEventListener('click', () => saveDirectHighlight(button.dataset.highlightColor)));
@@ -1845,13 +1508,13 @@ selectionToolbar.querySelector('[data-selection-action="note"]').addEventListene
   if (!model.pendingSelection) return;
   const anchor = model.pendingSelection;
   hideSelectionToolbar(false);
-  openAnnotationEditor(null, anchor);
+  readingPanel.edit('annotations', null, anchor);
 });
 selectionToolbar.querySelector('[data-selection-action="cloze"]').addEventListener('click', () => {
   if (!model.pendingSelection) return;
   const anchor = model.pendingSelection;
   hideSelectionToolbar(false);
-  openClozeEditor(null, anchor);
+  readingPanel.edit('clozes', null, anchor);
 });
 article.addEventListener('mouseup', () => queueSelectionCapture());
 article.addEventListener('keyup', () => queueSelectionCapture());
@@ -1862,25 +1525,20 @@ document.addEventListener('mousedown', event => {
 });
 pane.addEventListener('scroll', () => hideSelectionToolbar(), { passive: true });
 document.addEventListener('keydown', event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !document.querySelector('dialog[open]')) { event.preventDefault(); showFind(); }
+  if (!model.review.active && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !document.querySelector('dialog[open]')) { event.preventDefault(); showFind(); }
   if (event.key === 'Escape' && !$('#find-bar').hidden) closeFind();
 });
 $('#toggle-library').addEventListener('click', () => {
   tools.exitFocus();
   const mobile = matchMedia('(max-width:700px)').matches;
+  if (mobile && document.body.classList.contains('toc-mobile')) {
+    if (!readingPanel.canLeave()) return;
+    readingPanel.close();
+  }
   document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden');
   const visible = mobile ? document.body.classList.contains('library-mobile') : !document.body.classList.contains('library-hidden');
   $('#toggle-library').setAttribute('aria-expanded', visible);
   $('#toggle-library').setAttribute('aria-label', `${visible ? '收起' : '展开'}文档库`);
-  refreshSidebarWidths();
-});
-$('#toc-toggle').addEventListener('click', () => {
-  tools.exitFocus();
-  const mobile = matchMedia('(max-width:950px)').matches;
-  document.body.classList.toggle(mobile ? 'toc-mobile' : 'toc-hidden');
-  const visible = mobile ? document.body.classList.contains('toc-mobile') : !document.body.classList.contains('toc-hidden');
-  $('#toc-toggle').setAttribute('aria-expanded', visible);
-  $('#toc-toggle').setAttribute('aria-label', `${visible ? '收起' : '展开'}章节目录`);
   refreshSidebarWidths();
 });
 async function refreshLibrary() {
@@ -1892,7 +1550,7 @@ async function refreshLibrary() {
   if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); }
   $('#library-warning').textContent = data.warnings.join('；');
   $('#connection').textContent = '本地文件 · 自动更新';
-  if (model.current && !model.loading) {
+  if (model.current && !model.loading && !isSelectionEditorOpen()) {
     const latest = model.files.find(file => file.id === model.current.id);
     if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
   }

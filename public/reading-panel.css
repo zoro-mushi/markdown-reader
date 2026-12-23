@@ -1,0 +1,69 @@
+#outline { margin: 0; padding: 0; background: var(--card); font-size: 13px }
+#outline-contents { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 14px 12px 24px }
+.panel-tabs, .panel-modes { display: flex; align-items: center; gap: 2px }
+.panel-tabs { border-bottom: 1px solid var(--line); padding: 0 5px; flex: none }
+.panel-tabs button { height: 48px; padding: 0 3px; border-radius: 0; flex: 1; border-bottom: 2px solid transparent; white-space: nowrap }
+.panel-tabs button[aria-pressed=true] { color: var(--accent); border-bottom-color: currentColor; font-weight: 600 }
+#close-panel { flex: none; padding: 0 5px }
+#record-pane { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 15px 12px; overscroll-behavior: contain }
+.panel-modes { border-radius: 8px; padding: 3px; background: var(--panel); margin-bottom: 12px }
+.panel-modes button { flex: 1; padding: 7px 1px; font-size: 12px; white-space: nowrap }
+.panel-modes button[aria-pressed=true] { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px #22335514 }
+#annotation-filter { font-size: 12px; padding: 5px; max-width: 100%; background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 5px }
+#record-pane ol { max-height: none; overflow: visible; grid-template-columns: minmax(0, 1fr); gap: 10px }
+#record-pane li { background: var(--card); overflow-wrap: anywhere; min-width: 0; cursor: pointer }
+#record-pane li.is-linked { background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); border-color: color-mix(in srgb, var(--accent), var(--line)); box-shadow: 0 3px 10px #2134550b }
+.record-title { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px }
+.record-title small { margin-left: auto; color: var(--muted); font-weight: 400 }
+#record-pane [data-color=yellow] { --ink: #ebbc42 }
+#record-pane [data-color=green] { --ink: #61b88a }
+#record-pane [data-color=red] { --ink: #e67e86 }
+#record-pane [class$="-card-quote"] { color: var(--muted); padding-left: 8px; border-left: 3px solid var(--ink,var(--accent)); border-radius: 0; font-weight: 400; margin: 10px 0 6px; overflow-wrap: anywhere; white-space: pre-wrap }
+#record-pane li:not(.is-linked) :is(.annotation-card-note,.annotation-card-quote,.cloze-card-quote) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+#record-pane .annotation-card-note { font-size: 14px; line-height: 1.7; color: var(--text) }
+#record-pane .annotation-card-actions { align-items: center; gap: 7px; flex-wrap: wrap }
+#record-pane li:not(.is-linked) .annotation-card-actions:has(.color-dot) { display: none }
+#record-pane .annotation-card-action { font-size: 12px; color: var(--accent); padding: 5px }
+.color-dot { width: 15px; height: 15px; background: var(--ink); border-radius: 50%; padding: 0 }
+.color-dot[aria-pressed=true] { outline: 1px solid var(--accent); outline-offset: 2px }
+.color-dot:nth-child(3) { margin-right: auto }
+#record-pane.editing section > :not(form) { display: none }
+#record-pane form { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 12px }
+#record-pane form :is(textarea,fieldset) { min-width: 0; width: 100%; color: var(--text); background: var(--card); border: 1px solid var(--line); padding: 8px; border-radius: 7px }
+#record-pane form textarea { resize: vertical; min-height: 94px; line-height: 1.65 }
+#record-pane form fieldset { margin: 0 }
+#record-pane .annotation-color-choices button { flex: 1; padding: 6px 1px }
+#record-pane .selection-quote blockquote { max-height: 22vh; overflow: auto; margin: 6px 0; overflow-wrap: anywhere }
+#panel-settings { flex: none; padding: 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
+#mark-settings { position: fixed; right: 15px; top: 55px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; z-index: 15; box-shadow: var(--shadow); font-size: 13px }
+#mark-settings label { display: block; padding: 8px; cursor: pointer }
+#mark-settings input { accent-color: var(--accent); vertical-align: middle }
+#toggle-marks { color: var(--accent); border-top: 1px solid var(--line) }
+#practice { display: grid; gap: 6px }
+#practice progress { width: 100%; height: 6px; accent-color: var(--accent) }
+#practice :is(h3,p) { overflow-wrap: anywhere; margin: 8px 0; line-height: 1.6 }
+.review-answer { font-size: 16px; white-space: pre-wrap; color: var(--accent) }
+#note-link { position: fixed; inset: 0; width: 100vw; height: 100dvh; pointer-events: none; color: var(--accent); opacity: .64; z-index: 2 }
+#note-link path { stroke: currentColor; fill: none; stroke-width: 1.3; stroke-dasharray: 3 3 }
+#note-link circle { fill: currentColor }
+#article .cloze-answer { background: transparent; padding: 0; cursor: pointer; border-radius: 0 }
+#article .is-linked:not(.mark-muted) { box-shadow: 0 2px var(--accent) }
+#article :is(mark.annotation-highlight,.cloze-answer).mark-muted,
+.focus-reading #article :is(mark.annotation-highlight,.cloze-answer) {
+  color: inherit; border: 0; background: transparent; box-shadow: none; text-decoration: none; cursor: text; padding: 0; pointer-events: none;
+}
+@media (max-width: 950px) {
+  .toc-mobile .reading-layout { flex-direction: column }
+  .toc-mobile #outline { position: static; width: 100%; flex: none; height: 46%; border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -5px 20px #253b5810 }
+  .toc-mobile #reading-pane { flex: 1; min-height: 0 }
+  #note-link { display: none }
+  #record-pane { padding: 10px 14px }
+  #panel-settings { padding: 7px }
+  .panel-tabs button { height: 40px }
+  #outline-contents #file-tools { display: none }
+}
+@media (max-width: 450px) {
+  .toolbar-right button { padding-inline: 6px }
+  #breadcrumb { display: none }
+  .toolbar-right { flex: 1; justify-content: space-between }
+}

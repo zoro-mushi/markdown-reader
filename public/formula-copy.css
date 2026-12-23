@@ -1,0 +1,11 @@
+#formula-copy, #formula-formats {
+  position: fixed; z-index: 12; display: flex; padding: 3px;
+  color: var(--text); background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 4px 18px #0002;
+}
+#formula-copy button { font-size: 12px; padding: 7px 9px; text-align: left }
+#formula-copy button:hover, #formula-copy button:focus-visible { color: var(--accent); background: var(--accent-soft) }
+#formula-formats { position: absolute; right: 0; top: 100%; flex-direction: column; min-width: 132px }
+#formula-copy.above #formula-formats { top: auto; bottom: 100% }
+#formula-options { border-left: 1px solid var(--line) }
+.article :is(eq, eqn):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }

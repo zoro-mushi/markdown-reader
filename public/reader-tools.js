@@ -89,6 +89,7 @@ export function initReaderTools({
       close.setAttribute('aria-label', close.title);
       close.append(svgIcon('close'));
       close.onclick = () => {
+        if (model.current?.id === id && !document.dispatchEvent(new Event('reader-navigate', { cancelable: true }))) return;
         const index = ids.indexOf(id);
         ids.splice(index, 1);
         if (id === model.current?.id) openDocument(ids[index] || ids[index - 1]);
@@ -138,6 +139,7 @@ export function initReaderTools({
   }
 
   function setFocus(on) {
+    if (on && !document.dispatchEvent(new Event('reader-focus', { cancelable: true }))) return;
     const position = capturePosition();
     body.classList.remove('library-mobile', 'toc-mobile');
     body.classList.toggle('focus-reading', on);
@@ -146,6 +148,7 @@ export function initReaderTools({
     focus.setAttribute('aria-label', focus.title);
     focus.replaceChildren(svgIcon(on ? 'exit' : 'focus'));
     $('#focus-progress').hidden = !on;
+    document.dispatchEvent(new Event('reader-layout'));
     refreshSidebarWidths();
     if (position) restorePosition(position);
     updateProgress();
@@ -156,6 +159,7 @@ export function initReaderTools({
   focus.onclick = () => setFocus(!body.classList.contains('focus-reading'));
 
   function openLibrary() {
+    if (innerWidth <= 950 && !document.dispatchEvent(new Event('reader-library', { cancelable: true }))) return false;
     exitFocus();
     body.classList.remove('library-hidden', 'toc-mobile');
     body.classList.toggle('library-mobile', innerWidth <= 700);
@@ -165,7 +169,7 @@ export function initReaderTools({
     dialog.close();
     const doc = model.current;
     if (!doc) return;
-    openLibrary();
+    if (openLibrary() === false) return;
     if (model.hiddenFiles.includes(doc.id)) {
       toast('当前文档已隐藏', { text: '查看隐藏文档', onClick: () => $('#hidden-toggle').click() });
       return;
@@ -219,7 +223,7 @@ export function initReaderTools({
     if (event.key === 'Escape' && $('#find-bar').hidden) exitFocus();
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      openLibrary();
+      if (openLibrary() === false) return;
       query.select();
       query.focus();
     }

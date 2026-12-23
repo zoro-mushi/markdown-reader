@@ -45,6 +45,8 @@ test('Markdown renders KaTeX math safely without affecting currency or code', ()
   const output = renderMarkdown('# 公式 $x^2$\n\n行内 $E=mc^2$ 与 \\(a+b\\)。\n\n价格 $100 和 $200，代码 `$a+b$`。\n\n$$\n\\frac{1}{2}\n$$\n\n错误 $\\notarealcommand{x}$。', 'math');
   assert.match(output.html, /class="katex"/);
   assert.match(output.html, /class="katex-display"/);
+  const formulas = [...output.html.matchAll(/<annotation encoding="application\/x-tex">([\s\S]*?)<\/annotation>/g)];
+  assert.deepEqual(formulas.slice(0, 4).map(match => match[1].trim()), ['x^2', 'E=mc^2', 'a+b', '\\frac{1}{2}']);
   assert.match(output.html, /价格 \$100 和 \$200/);
   assert.match(output.html, /<code>\$a\+b\$<\/code>/);
   assert.equal(output.headings[0].text, '公式 x^2');

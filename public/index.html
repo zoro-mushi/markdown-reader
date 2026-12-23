@@ -10,6 +10,8 @@
   <link id="hljs-theme" rel="stylesheet" href="/vendor/hljs/github.min.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/reader-tools.css">
+  <link rel="stylesheet" href="/formula-copy.css">
+  <link rel="stylesheet" href="/reading-panel.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -63,6 +65,7 @@
         <button id="cloze-button" title="管理挖空" aria-label="挖空"><span class="btn-text">挖空</span><span id="cloze-count" class="toolbar-count" hidden>0</span></button>
         <button id="find-button" title="查找正文（Ctrl+F）" aria-label="查找正文"><span class="btn-text">查找</span></button>
         <button id="toc-toggle" title="章节目录" aria-label="收起章节目录" aria-expanded="true"><span class="btn-text">目录</span></button>
+        <button id="mark-options" title="阅读标记" aria-label="阅读标记" aria-expanded="false" aria-controls="mark-settings"></button>
         <button id="focus-mode" title="专注阅读" aria-label="专注阅读" aria-pressed="false" disabled></button>
         <button id="doc-menu" title="更多文档操作" aria-label="更多文档操作" disabled></button>
       </div>
@@ -71,7 +74,6 @@
     <div id="find-bar" class="find-bar" hidden>
       <label for="find-query">正文查找</label><input id="find-query" type="search" placeholder="输入关键词" autocomplete="off"><output id="find-count" aria-live="polite">0 / 0</output><button id="find-previous" aria-label="上一个结果">↑</button><button id="find-next" aria-label="下一个结果">↓</button><button id="find-close" aria-label="关闭查找">×</button>
     </div>
-    <div id="cloze-review-bar" class="cloze-review-bar" hidden><span id="cloze-review-progress">没有可复习的挖空</span><div class="cloze-review-actions"><button id="cloze-reveal" class="primary" type="button">揭晓</button><button data-cloze-grade="remembered" type="button">记住</button><button data-cloze-grade="uncertain" type="button">不确定</button><button data-cloze-grade="forgotten" type="button">忘记</button><button id="cloze-next" type="button">跳过</button><button id="cloze-exit" type="button">退出回忆</button></div></div>
     <div class="reading-layout">
       <section id="reading-pane" class="reading-pane" aria-label="阅读区域" tabindex="-1">
         <div id="empty-state" class="empty-state">
@@ -81,12 +83,35 @@
         <div id="document-view" hidden><div class="document-meta"><button id="document-label" title="查看文档统计"></button><span id="document-update"></span></div><article id="article" class="article" tabindex="-1"></article><div class="end-note">读到这里，也是一种积累。</div></div>
       </section>
       <div id="outline-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整章节目录宽度" aria-orientation="vertical" aria-controls="outline" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
-      <aside id="outline" class="outline" aria-label="章节目录"><div class="outline-title">本篇目录</div><nav id="toc"></nav>
+      <aside id="outline" class="outline" aria-label="阅读侧栏" data-panel="toc">
+        <div class="panel-tabs">
+          <button data-panel-tab="toc">目录</button>
+          <button data-panel-tab="annotations">标注</button>
+          <button data-panel-tab="clozes">挖空</button>
+          <button id="close-panel" aria-label="收起侧栏" title="收起侧栏"></button>
+        </div>
+        <div id="outline-contents"><nav id="toc"></nav>
         <div id="file-tools" hidden>
           <button id="star-file" aria-pressed="false">收藏文档</button>
           <button id="quick-reveal">在资源管理器中显示</button>
           <button id="quick-copy">复制文件路径</button>
-        </div><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></aside>
+        </div><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></div>
+        <div id="record-pane" hidden>
+          <section id="annotations-pane" hidden>
+            <div class="panel-modes"><button data-filter="all">全部</button><button data-filter="note">批注</button><button data-filter="highlight">高亮</button></div>
+            <select id="annotation-filter" aria-label="筛选标注"><option value="all">所有颜色</option><option value="yellow">黄色</option><option value="green">绿色</option><option value="red">红色</option><option value="unresolved">待修复</option></select>
+            <ol id="annotation-list" class="annotation-list"></ol>
+            <form id="annotation-form" class="annotation-form" hidden><div class="selection-quote"><span class="selection-quote-label">选中文本</span><blockquote id="annotation-quote"></blockquote></div><label for="annotation-note">批注内容（可选）</label><textarea id="annotation-note" rows="4" maxlength="2000" placeholder="写下自己的理解、疑问或记忆线索"></textarea><fieldset><legend>高亮颜色</legend><div class="annotation-color-choices"><button type="button" data-annotation-color="yellow" aria-pressed="true">黄色</button><button type="button" data-annotation-color="green" aria-pressed="false">绿色</button><button type="button" data-annotation-color="red" aria-pressed="false">红色</button></div></fieldset><p id="annotation-error" class="error" role="alert"></p><div class="dialog-actions"><button id="annotation-cancel" type="button">取消</button><button type="submit" class="primary">保存标注</button></div></form>
+          </section>
+          <section id="clozes-pane" hidden>
+            <div class="panel-modes"><button data-mode="browse">浏览</button><button data-mode="free">自由复习</button><button data-mode="order">顺序复习</button></div>
+            <div id="practice"></div>
+            <ol id="cloze-list" class="cloze-list"></ol>
+            <form id="cloze-form" class="cloze-form" hidden><div class="selection-quote"><span class="selection-quote-label">挖空答案</span><blockquote id="cloze-quote"></blockquote></div><label for="cloze-hint">提示（可选）</label><textarea id="cloze-hint" rows="3" maxlength="500" placeholder="例如：想想它解决的核心问题"></textarea><p id="cloze-error" class="error" role="alert"></p><div class="dialog-actions"><button id="cloze-cancel" type="button">取消</button><button type="submit" class="primary">保存挖空</button></div></form>
+          </section>
+        </div>
+        <button id="panel-settings" hidden>阅读标记设置</button>
+      </aside>
     </div>
     <div id="focus-progress" hidden><span id="focus-heading"></span><progress max="100" value="0" aria-label="阅读进度"></progress><span id="focus-percent"></span></div>
   </main>
@@ -94,6 +119,13 @@
     <div class="dialog-heading"><h2></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div>
     <div id="quick-list"></div>
   </dialog>
+  <svg id="note-link" aria-hidden="true" hidden><path/><circle r="3"/></svg>
+  <div id="mark-settings" hidden>
+    <label><input type="checkbox" data-visible="highlight" checked> 显示高亮</label>
+    <label><input type="checkbox" data-visible="note" checked> 显示批注标记</label>
+    <label><input type="checkbox" data-visible="gap" checked> 显示挖空标记</label>
+    <button id="toggle-marks">隐藏全部阅读标记</button>
+  </div>
   <dialog id="doc-dialog">
     <div class="dialog-heading"><h2>文档信息</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div>
     <p id="doc-path"></p><p id="doc-stats"></p>
@@ -107,10 +139,16 @@
   <dialog id="folder-dialog"><form id="folder-form"><div class="dialog-heading"><h2>添加文档文件夹</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。</p><button type="button" id="pick-folder" hidden>选择本地文件夹</button><label for="folder-path">文件夹完整路径</label><input id="folder-path" name="path" placeholder="例如 D:\Notes\Handbooks" required autocomplete="off"><p class="field-note">可从资源管理器地址栏复制路径后粘贴。</p><p id="folder-error" class="error" role="alert"></p><button type="submit" class="primary">添加并读取</button></form></dialog>
   <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-error" class="error" role="alert"></p></dialog>
   <dialog id="hidden-dialog"><div class="dialog-heading"><h2>已隐藏的文档</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>这些文档已从左侧列表中隐藏，本地原文件完好无损。点击可恢复展示。</p><div id="hidden-list" class="hidden-list"></div><div class="dialog-actions"><button id="restore-all-hidden" class="primary">全部恢复展示</button></div></dialog>
-  <dialog id="annotation-dialog"><div class="dialog-heading"><h2>标注 <span id="annotation-dialog-count" class="dialog-count">0 条</span></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选中文字后可添加高亮或批注。标注只保存在当前浏览器，不会改写 Markdown 源文件。</p><div class="annotation-tools"><label for="annotation-filter">筛选</label><select id="annotation-filter"><option value="all">全部标注</option><option value="yellow">黄色高亮</option><option value="green">绿色高亮</option><option value="red">红色高亮</option><option value="unresolved">待修复</option></select></div><ol id="annotation-list" class="annotation-list"></ol><form id="annotation-form" class="annotation-form" hidden><div class="selection-quote"><span class="selection-quote-label">选中文本</span><blockquote id="annotation-quote"></blockquote></div><label for="annotation-note">批注内容（可选）</label><textarea id="annotation-note" rows="4" maxlength="2000" placeholder="写下自己的理解、疑问或记忆线索"></textarea><fieldset><legend>高亮颜色</legend><div class="annotation-color-choices"><button type="button" data-annotation-color="yellow" aria-pressed="true">黄色</button><button type="button" data-annotation-color="green" aria-pressed="false">绿色</button><button type="button" data-annotation-color="red" aria-pressed="false">红色</button></div></fieldset><p id="annotation-error" class="error" role="alert"></p><div class="dialog-actions"><button id="annotation-cancel" type="button">取消</button><button type="submit" class="primary">保存标注</button></div></form></dialog>
- <dialog id="cloze-dialog"><div class="dialog-heading"><h2>挖空回忆 <span id="cloze-dialog-count" class="dialog-count">0 条</span></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选中正文中的关键概念、条件或步骤，设为挖空；答案只在回忆时揭晓。</p><div class="cloze-manager-actions"><button id="cloze-start" class="primary" type="button">进入回忆</button><button id="cloze-retry" type="button">重练错项</button></div><ol id="cloze-list" class="cloze-list"></ol><form id="cloze-form" class="cloze-form" hidden><div class="selection-quote"><span class="selection-quote-label">挖空答案</span><blockquote id="cloze-quote"></blockquote></div><label for="cloze-hint">提示（可选）</label><textarea id="cloze-hint" rows="3" maxlength="500" placeholder="例如：想想它解决的核心问题"></textarea><p id="cloze-error" class="error" role="alert"></p><div class="dialog-actions"><button id="cloze-cancel" type="button">取消</button><button type="submit" class="primary">保存挖空</button></div></form></dialog>
   <dialog id="confirm-dialog"><div class="dialog-heading"><h2 id="confirm-title">确认操作</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" type="button">取消</button><button id="confirm-accept" class="primary" type="button">确定</button></div></dialog>
  <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>
+  <div id="formula-copy" role="group" aria-label="复制公式" hidden>
+    <button type="button" data-format="latex">复制 LaTeX</button>
+    <button type="button" id="formula-options" aria-label="更多复制格式" aria-expanded="false" aria-controls="formula-formats">⌄</button>
+    <div id="formula-formats" hidden>
+      <button type="button" data-format="markdown">复制 Markdown</button>
+      <button type="button" data-format="png">复制为图片</button>
+    </div>
+  </div>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
