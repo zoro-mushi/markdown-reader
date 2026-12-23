@@ -1,3 +1,4 @@
+import { canPickFolder, pickFolder, revealDocument } from './lib/desktop.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +11,7 @@ const base = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 export async function createReader({ dataDir = path.join(base, '.reader-data') } = {}) {
   const library = await new Library(dataDir).init();
+  let picking = false;
   const token = randomBytes(24).toString('hex');
   const send = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); };
   const file = async (res, filename) => {
@@ -33,7 +35,14 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 32768) return send(res, 413, { error: '请求过大' }); chunks.push(chunk); }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!body || typeof body !== 'object') throw new Error('请求格式无效');
-        if (url.pathname === '/api/roots') await library.addRoot(body.path);
+        if (url.pathname === '/api/system/pick-folder') {
+          if (picking) throw new Error('已有文件夹选择窗口打开');
+          picking = true;
+          try { return send(res, 200, { path: await pickFolder() }); }
+          finally { picking = false; }
+        }
+        if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
+        else if (url.pathname === '/api/roots') await library.addRoot(body.path);
         else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
         else if (url.pathname === '/api/hidden') await library.updateHidden(body.hidden);
         else if (url.pathname === '/api/preferences') await library.preferences(body);
@@ -42,7 +51,7 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
         return send(res, 200, { ok: true });
       }
       if (req.method !== 'GET') return send(res, 405, { error: '不支持该方法' });
-      if (url.pathname === '/api/bootstrap') return send(res, 200, { token, preferences: library.state.preferences, lastDocument: library.state.lastDocument, ...library.snapshot() });
+      if (url.pathname === '/api/bootstrap') return send(res, 200, { token, canPickFolder, preferences: library.state.preferences, lastDocument: library.state.lastDocument, ...library.snapshot() });
       if (url.pathname === '/api/library') { await library.scan(); return send(res, 200, library.snapshot()); }
       if (url.pathname === '/api/document') return send(res, 200, await library.document(url.searchParams.get('id')));
       if (url.pathname === '/api/asset') return await file(res, await library.asset(url.searchParams.get('doc'), url.searchParams.get('path') || ''));

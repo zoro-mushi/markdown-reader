@@ -138,6 +138,9 @@ test('HTTP serves reader and local Mermaid, authenticates writes and blocks fore
   assert.equal(listing.files.length, 2);
   const doc = await (await fetch(`${origin}/api/document?id=${listing.files[0].id}`)).json();
   assert.ok(doc.html);
+  assert.ok(doc.stats.words > 0);
+  assert.equal((await post('system/reveal-document', { path: notes })).status, 400);
+  assert.equal((await fetch(origin + '/api/system/pick-folder', { method: 'POST' })).status, 403);
   assert.equal((await post('preferences', { mode: 'dark', accent: 'amber', fontSize: 20 })).status, 200);
   assert.equal((await (await fetch(`${origin}/api/bootstrap`)).json()).preferences.accent, 'amber');
   assert.equal((await post('hidden', { hidden: [listing.files[0].id] })).status, 200);
@@ -162,4 +165,14 @@ test('Library manages hidden files and removes registered roots cleanly', async 
   await library.removeRoot(library.state.roots[0].id);
   assert.equal(library.state.roots.length, 0);
   assert.equal(library.files.size, 0);
+});
+
+test('Reading statistics count prose once and separate code, images and diagrams', () => {
+  const source = [
+    '---', 'title: ignored', '---', '# 中文 Java 123', '',
+    '[文档](https://example.org) **hello** `run()` ![alt](img.png)', '',
+    '```js', 'let x = 1;', 'x++;', '```', '',
+    '```mermaid', 'graph LR; A --> B', '```', '', '$x + y$'
+  ].join('\n');
+  assert.deepEqual(renderMarkdown(source, 'test').stats, { words: 8, codeBlocks: 1, codeLines: 2, images: 1 });
 });

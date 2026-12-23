@@ -1,3 +1,4 @@
+import { initReaderTools } from './reader-tools.js';
 import { initSidebarWidths } from './sidebar-widths.js';
 
 const $ = selector => document.querySelector(selector);
@@ -128,6 +129,26 @@ function element(tag, className, text) {
   return node;
 }
 const iconPaths = {
+  star: ['M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z'],
+  history: ['M3 4v6h6M3 10a9 9 0 1 1 1.5 7M12 7v5l4 2'],
+  panel: ['M3 4h18v16H3zM9 4v16'],
+  marker: ['M5 15l11-12 5 5L10 20zM6 17l-3 4h7'],
+  gap: ['M3 8V4h4m4 0h2m4 0h4v4m0 4v1m0 4v3h-4m-4 0h-2m-4 0H3v-3m0-4v-1M8 12h8'],
+  search: ['M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6'],
+  outline: ['M3 4v11q0 3 3 3h2M3 10h5M9 4h12M12 10h9M12 18h9'],
+  focus: ['M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5'],
+  exit: ['M8 4v5H3m13-5v5h5M8 20v-5H3m13 5v-5h5'],
+  more: ['M5 12h.1m6.9 0h.1m6.9 0h.1'],
+  locate: ['M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 1v5m0 12v5M1 12h5m12 0h5M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z'],
+  collapse: ['M7 4l5 5 5-5M7 20l5-5 5 5'],
+  sort: ['M4 6h16M4 12h11M4 18h6'],
+  plus: ['M12 6v12M6 12h12'],
+  copy: ['M9 9h12v12H9zM5 15H3V3h12v2'],
+  clock: ['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2'],
+  close: ['M6 6l12 12M6 18L18 6'],
+  eye: ['M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'],
+  sliders: ['M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z'],
+  book: ['M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
   chevron: ['M6 9l6 6 6-6'],
   folderClosed: ['M3.5 5.5h6l2 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1.5 1.5 0 0 1 1.5-1.5Z'],
   folderOpen: ['M3 7.5h6l2 2h9.4a1 1 0 0 1 .96 1.29l-2.2 7.2H3.4a1.4 1.4 0 0 1-1.34-1.82L3 7.5Z'],
@@ -147,6 +168,11 @@ function svgIcon(name, className = '') {
   }
   return svg;
 }
+const tools = initReaderTools({
+  model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
+});
+
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
   const effectiveMode = mode === 'system' ? systemTheme.matches ? 'dark' : 'light' : mode;
@@ -232,6 +258,8 @@ function loadReadingRecords(id) {
 function updateReadingCounts() {
   const annotationCount = model.annotations.length;
   const clozeCount = model.clozes.length;
+  $('#annotation-count').hidden = !annotationCount;
+  $('#cloze-count').hidden = !clozeCount;
   $('#annotation-count').textContent = String(annotationCount);
   $('#annotation-dialog-count').textContent = `${annotationCount} 条`;
   $('#cloze-count').textContent = String(clozeCount);
@@ -949,6 +977,7 @@ async function removeRootFolder(root) {
     toast(`已从阅读器移除文件夹“${root.name}”`);
     if (model.current && model.current.rootId === root.id) {
       model.current = null;
+      tools.sync();
       model.annotations = [];
       model.clozes = [];
       resetClozeReview();
@@ -1021,6 +1050,7 @@ function renderLibrary() {
     'time-asc': '时间 ↑'
   };
   $('#sort-label').textContent = sortLabels[model.sortOrder] || '排序';
+  $('#sort-button').title = '排序 · ' + $('#sort-label').textContent;
 
   const list = $('#file-list');
   list.replaceChildren();
@@ -1146,6 +1176,10 @@ function renderLibrary() {
         fileItem.style.setProperty('--depth', String(depth));
         fileItem.setAttribute('aria-current', String(file.id === model.current?.id));
         fileItem.title = file.path;
+        fileItem.tabIndex = 0;
+        fileItem.addEventListener('keydown', event => {
+          if (event.target === fileItem && event.key === 'Enter') openDocument(file.id);
+        });
 
         const icon = element('span', 'file-icon');
         icon.append(svgIcon('file'));
@@ -1241,12 +1275,12 @@ async function persistPosition(position = capturePosition()) {
 }
 function updateProgress() {
   const ratio = pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight);
-  const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  const percent = model.current && pane.scrollHeight <= pane.clientHeight ? 100 : Math.round(Math.max(0, Math.min(1, ratio)) * 100);
   $('#progress-label').textContent = `${percent}%`;
   $('#progress-fill').style.width = `${percent}%`;
   const top = pane.getBoundingClientRect().top;
-  const heading = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(node => node.getBoundingClientRect().top < top + 120).at(-1);
-  $('#toc').querySelectorAll('a').forEach(link => link.classList.toggle('active', link.dataset.anchor === heading?.id));
+  const heading = tools.headingAt(top + 120);
+  tools.progress(percent, heading);
 }
 pane.addEventListener('scroll', () => {
   updateProgress();
@@ -1636,10 +1670,11 @@ async function refreshDiagramTheme() {
   if (position && !restoring) restorePosition(position);
 }
 async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
+  const sequence = ++model.loadSequence;
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
+  if (sequence !== model.loadSequence) return;
   if (model.review.active) resetClozeReview();
   hideSelectionToolbar();
-  const sequence = ++model.loadSequence;
   const position = refresh ? capturePosition() : null;
   model.loading = true;
   try {
@@ -1652,8 +1687,9 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     $('#document-view').hidden = false;
     article.innerHTML = data.html;
     article.querySelectorAll('table').forEach(table => { const wrapper = element('div', 'table-scroll'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', '数据表格'); table.replaceWith(wrapper); wrapper.append(table); });
-    $('#breadcrumb').textContent = data.relativePath;
-    $('#document-label').textContent = `${Math.ceil(data.size / 1024) || 1} KB · MARKDOWN`;
+    $('#breadcrumb').textContent = data.relativePath.split(/[/\\]/).join('  ›  ');
+    $('#breadcrumb').title = data.path;
+    tools.sync(!refresh);
     $('#document-update').textContent = refresh ? '已同步最新内容' : '与源文件保持同步';
     document.title = `${data.title} · 鎏页`;
     renderToc(data.headings);
@@ -1666,6 +1702,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     if (sequence !== model.loadSequence) return;
     renderReadingDecorations();
     await Promise.all([...article.querySelectorAll('img')].filter(img => !img.loading || img.loading !== 'lazy').map(img => img.decode().catch(() => {})));
+    if (sequence !== model.loadSequence) return;
     if (hash) goToAnchor(hash); else restorePosition(position || data.progress);
     restoring = false;
     updateProgress();
@@ -1675,6 +1712,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
   } catch (error) {
     if (sequence !== model.loadSequence) return;
     model.current = null;
+    tools.sync();
     model.annotations = [];
     model.clozes = [];
     resetClozeReview();
@@ -1684,6 +1722,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     $('#document-view').hidden = false;
     $('#toc').replaceChildren();
     $('#breadcrumb').textContent = '文档不可访问';
+    $('#breadcrumb').title = '';
     renderLibrary();
     toast(error.message);
   } finally { if (sequence === model.loadSequence) { restoring = false; model.loading = false; } }
@@ -1827,6 +1866,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !$('#find-bar').hidden) closeFind();
 });
 $('#toggle-library').addEventListener('click', () => {
+  tools.exitFocus();
   const mobile = matchMedia('(max-width:700px)').matches;
   document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden');
   const visible = mobile ? document.body.classList.contains('library-mobile') : !document.body.classList.contains('library-hidden');
@@ -1835,6 +1875,7 @@ $('#toggle-library').addEventListener('click', () => {
   refreshSidebarWidths();
 });
 $('#toc-toggle').addEventListener('click', () => {
+  tools.exitFocus();
   const mobile = matchMedia('(max-width:950px)').matches;
   document.body.classList.toggle(mobile ? 'toc-mobile' : 'toc-hidden');
   const visible = mobile ? document.body.classList.contains('toc-mobile') : !document.body.classList.contains('toc-hidden');
@@ -1848,7 +1889,7 @@ async function refreshLibrary() {
   model.files = data.files;
   model.roots = data.roots;
   if (Array.isArray(data.hiddenFiles)) model.hiddenFiles = data.hiddenFiles;
-  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); }
+  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); }
   $('#library-warning').textContent = data.warnings.join('；');
   $('#connection').textContent = '本地文件 · 自动更新';
   if (model.current && !model.loading) {
@@ -1869,6 +1910,7 @@ async function poll() {
 async function boot() {
   try {
     const data = await api('bootstrap');
+    $('#pick-folder').hidden = !data.canPickFolder;
     Object.assign(model, {
       token: data.token,
       files: data.files,
