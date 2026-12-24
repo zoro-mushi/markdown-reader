@@ -55,7 +55,7 @@ export function initReadingPanel({
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       leader.setAttribute('hidden', '');
-      if (narrow() || !active || !shown() || tab() !== 'annotations' || editor) return;
+      if (body.classList.contains('focus-reading') || narrow() || !active || !shown() || tab() !== 'annotations' || editor) return;
       const mark = article.querySelector('.annotation-highlight.is-linked:not(.mark-muted)');
       const card = $('#annotation-list .is-linked');
       if (!mark || !card) return;
@@ -304,7 +304,7 @@ export function initReadingPanel({
     for (const [name, selector] of Object.entries(tabs)) {
       $(selector).setAttribute('aria-pressed', String(visible && tab() === name));
     }
-    if (!visible || tab() === 'toc') return;
+    if (!visible || tab() === 'toc') { leader.setAttribute('hidden', ''); return; }
     if (tab() === 'annotations') drawNotes();
     else drawGaps();
     focusRecord(active, false);
@@ -412,14 +412,14 @@ export function initReadingPanel({
     if (['Enter', ' '].includes(event.key) && event.target.matches('.annotation-highlight,.cloze-answer[role=button]')) handleMark(event);
   });
   document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.key !== 'Escape' || $('dialog[open],.diagram.is-expanded') || !$('#find-bar').hidden) return;
+    if (body.classList.contains('focus-reading') || event.defaultPrevented || event.key !== 'Escape' || $('dialog[open],.diagram.is-expanded') || !$('#find-bar').hidden) return;
     if (!settings.hidden) toggleSettings();
     else if (editor) { if (canLeave()) { finishEdit(); refresh(); } }
     else if (shown() && (tab() !== 'toc' || narrow())) close();
   }, true);
   for (const name of ['reader-focus', 'reader-library']) document.addEventListener(name, event => {
     if (!canLeave()) { event.preventDefault(); return; }
-    if (tab() !== 'toc') show('toc');
+    if (tab() !== 'toc' && (event.type === 'reader-library' || model.review.active)) show('toc');
   });
   pane.addEventListener('scroll', align, { passive: true });
   container.addEventListener('scroll', align, { passive: true });

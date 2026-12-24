@@ -1,3 +1,4 @@
+import { initFavorites } from './favorites.js';
 const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
@@ -28,24 +29,11 @@ export function initReaderTools({
   function readIds(key) {
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
-  const saved = new Set(readIds('moye_favorites'));
+  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
   let recent = readIds('moye_recent');
-  function updateStar() {
-    const selected = saved.has(model.current?.id);
-    for (const button of [$('#star-file'), $('#menu-star')]) {
-      button.setAttribute('aria-pressed', String(selected));
-      button.replaceChildren(svgIcon('star'), selected ? '取消收藏' : '收藏文档');
-    }
-  }
-  $('#star-file').onclick = $('#menu-star').onclick = () => {
-    const id = model.current.id;
-    if (saved.has(id)) saved.delete(id);
-    else saved.add(id);
-    saveBrowserPreference('moye_favorites', JSON.stringify([...saved]));
-    updateStar();
-  };
   function quickList(title, entries) {
     const quick = $('#quick-dialog');
+    $('#saved-query').hidden = true;
     const list = $('#quick-list');
     $('#quick-dialog h2').textContent = title;
     list.replaceChildren();
@@ -64,7 +52,6 @@ export function initReaderTools({
     quick.showModal();
   }
   $('#recent-docs').onclick = () => quickList('最近阅读', recent);
-  $('#saved-docs').onclick = () => quickList('我的收藏', saved);
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => $('#copy-path').click();
 
@@ -116,7 +103,7 @@ export function initReaderTools({
     for (const button of [focus, $('#doc-menu'), $('#breadcrumb'), $('#locate')]) button.disabled = !doc;
     headings = doc ? [...$('#article').querySelectorAll('h1,h2,h3,h4,h5,h6')] : [];
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
-    updateStar();
+    favorites.sync();
     if (doc && record) {
       recent = [doc.id, ...recent.filter(id => id !== doc.id)].slice(0, 30);
       saveBrowserPreference('moye_recent', JSON.stringify(recent));
@@ -138,11 +125,35 @@ export function initReaderTools({
     refreshTabs();
   }
 
+  const fold = $('#fold-tools');
+  function foldTools(collapsed) {
+    body.classList.toggle('tools-folded', collapsed);
+    fold.setAttribute('aria-expanded', String(!collapsed));
+    fold.textContent = collapsed ? '展开工具栏' : '收起工具栏';
+  }
+  fold.onclick = () => {
+    const position = capturePosition();
+    foldTools(!body.classList.contains('tools-folded'));
+    restorePosition(position);
+    updateProgress();
+  };
+  $('#exit-focus').prepend(svgIcon('exit'));
+  $('#exit-focus').onclick = exitFocus;
+  $('#focus-settings').append(svgIcon('sliders'));
+  $('#focus-settings').onclick = () => $('#appearance-dialog').showModal();
+  $('#focus-marks').append(svgIcon('eye'));
+  $('#focus-marks').onclick = () => {
+    $('#focus-marks').setAttribute('aria-pressed', String(body.classList.toggle('show-marks')));
+  };
   function setFocus(on) {
     if (on && !document.dispatchEvent(new Event('reader-focus', { cancelable: true }))) return;
     const position = capturePosition();
     body.classList.remove('library-mobile', 'toc-mobile');
     body.classList.toggle('focus-reading', on);
+    foldTools(false);
+    body.classList.remove('show-marks');
+    $('#focus-marks').setAttribute('aria-pressed', 'false');
+    (on ? $('#exit-focus') : focus).focus({ preventScroll: true });
     focus.setAttribute('aria-pressed', String(on));
     focus.title = on ? '退出专注阅读（Esc）' : '专注阅读';
     focus.setAttribute('aria-label', focus.title);
@@ -159,15 +170,16 @@ export function initReaderTools({
   focus.onclick = () => setFocus(!body.classList.contains('focus-reading'));
 
   function openLibrary() {
+    const position = capturePosition();
     if (innerWidth <= 950 && !document.dispatchEvent(new Event('reader-library', { cancelable: true }))) return false;
     exitFocus();
     body.classList.remove('library-hidden', 'toc-mobile');
     body.classList.toggle('library-mobile', innerWidth <= 700);
     refreshSidebarWidths();
+    if (position) restorePosition(position);
   }
-  function locate() {
+  function locate(doc) {
     dialog.close();
-    const doc = model.current;
     if (!doc) return;
     if (openLibrary() === false) return;
     if (model.hiddenFiles.includes(doc.id)) {
@@ -178,7 +190,7 @@ export function initReaderTools({
     query.value = '';
     ensureDocumentVisible(doc.id);
     renderLibrary();
-    const item = $('.file-item[aria-current=true]');
+    const item = [...document.querySelectorAll('.tree-star')].find(button => button.dataset.file === doc.id)?.closest('.file-item');
     if (!item) return toast('当前文档已不在文档库中');
     item.scrollIntoView({ block: 'center' });
     item.focus({ preventScroll: true });
@@ -186,7 +198,7 @@ export function initReaderTools({
       text: '恢复筛选', onClick: () => { query.value = previous; renderLibrary(); }
     });
   }
-  $('#locate').onclick = $('#menu-locate').onclick = locate;
+  $('#locate').onclick = $('#menu-locate').onclick = () => locate(model.current);
   for (const select of ['#breadcrumb', '#doc-menu', '#document-label']) {
     $(select).onclick = () => dialog.showModal();
   }
@@ -232,9 +244,12 @@ export function initReaderTools({
   let active;
   function progress(percent, heading) {
     if (!$('#focus-progress').hidden) {
+      $('#focus-title').textContent = model.current?.title || '';
       $('#focus-heading').textContent = heading?.textContent || model.current?.title || '';
       $('#focus-progress progress').value = percent;
       $('#focus-percent').textContent = percent + '%';
+      const remaining = Math.ceil((model.current?.stats.words || 0) * (100 - percent) / 35000);
+      $('#focus-time').textContent = remaining ? '约剩 ' + remaining + ' 分钟' : '';
     }
     if (active?.isConnected && active.dataset.anchor === heading?.id) return;
     active?.classList.remove('active');
@@ -245,5 +260,5 @@ export function initReaderTools({
       if (toc.clientHeight) active.scrollIntoView({ block: 'nearest' });
     }
   }
-  return { sync, refreshTabs, exitFocus, progress, headingAt };
+  return { sync, favorites, refreshTabs, exitFocus, progress, headingAt };
 }

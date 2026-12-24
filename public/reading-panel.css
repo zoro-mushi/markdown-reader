@@ -49,7 +49,7 @@
 #article .cloze-answer { background: transparent; padding: 0; cursor: pointer; border-radius: 0 }
 #article .is-linked:not(.mark-muted) { box-shadow: 0 2px var(--accent) }
 #article :is(mark.annotation-highlight,.cloze-answer).mark-muted,
-.focus-reading #article :is(mark.annotation-highlight,.cloze-answer) {
+.focus-reading:not(.show-marks) #article :is(mark.annotation-highlight,.cloze-answer) {
   color: inherit; border: 0; background: transparent; box-shadow: none; text-decoration: none; cursor: text; padding: 0; pointer-events: none;
 }
 @media (max-width: 950px) {

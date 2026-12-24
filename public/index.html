@@ -59,8 +59,14 @@
   <main class="workspace">
     <header class="toolbar">
       <button id="toggle-library" class="icon-button" aria-label="收起文档库" aria-expanded="true" title="文档库">☰</button>
+      <button id="exit-focus" class="focus-only">退出专注</button>
+      <span id="focus-title" class="focus-only"></span>
+      <button id="focus-marks" class="focus-only" aria-label="临时显示阅读标记" title="临时显示阅读标记" aria-pressed="false"></button>
+      <button id="focus-settings" class="focus-only" aria-label="阅读外观" title="阅读外观"></button>
+      <button id="fold-tools" class="focus-only" aria-expanded="true">收起工具栏</button>
       <button id="breadcrumb" class="breadcrumb" title="文档信息与操作" disabled>你的私人阅读空间</button>
       <div class="toolbar-right">
+        <button id="toolbar-star" hidden></button>
         <button id="annotation-button" title="查看标注" aria-label="标注"><span class="btn-text">标注</span><span id="annotation-count" class="toolbar-count" hidden>0</span></button>
         <button id="cloze-button" title="管理挖空" aria-label="挖空"><span class="btn-text">挖空</span><span id="cloze-count" class="toolbar-count" hidden>0</span></button>
         <button id="find-button" title="查找正文（Ctrl+F）" aria-label="查找正文"><span class="btn-text">查找</span></button>
@@ -113,10 +119,11 @@
         <button id="panel-settings" hidden>阅读标记设置</button>
       </aside>
     </div>
-    <div id="focus-progress" hidden><span id="focus-heading"></span><progress max="100" value="0" aria-label="阅读进度"></progress><span id="focus-percent"></span></div>
+    <div id="focus-progress" hidden><span id="focus-heading"></span><progress max="100" value="0" aria-label="阅读进度"></progress><span id="focus-percent"></span><span id="focus-time"></span></div>
   </main>
   <dialog id="quick-dialog">
     <div class="dialog-heading"><h2></h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div>
+    <input id="saved-query" hidden type="search" aria-label="搜索收藏" placeholder="搜索文档名或路径">
     <div id="quick-list"></div>
   </dialog>
   <svg id="note-link" aria-hidden="true" hidden><path/><circle r="3"/></svg>

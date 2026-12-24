@@ -1,5 +1,5 @@
 // Keep preferred widths separate from the temporary limits of a smaller window.
-export function initSidebarWidths(loadPreference, savePreference) {
+export function initSidebarWidths(loadPreference, savePreference, capturePosition, restorePosition) {
   const key = 'moye_sidebar_widths';
   const limits = { library: [240, 480], outline: [175, 360] };
   const preferred = loadPreference(key, {}, JSON.parse, value =>
@@ -60,10 +60,11 @@ export function initSidebarWidths(loadPreference, savePreference) {
     : savePreference(key, JSON.stringify(preferred));
   function finish() {
     if (!drag) return;
-    const { name, handle, pointerId } = drag;
+    const { name, handle, pointerId, position } = drag;
     drag = null;
     if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
     document.body.classList.remove('resizing-sidebar');
+    if (position) restorePosition(position);
     save(name);
   }
   for (const name of Object.keys(limits)) {
@@ -73,7 +74,7 @@ export function initSidebarWidths(loadPreference, savePreference) {
       if (event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
       handle.focus();
-      drag = { name, handle, pointerId: event.pointerId, x: event.clientX, width: widths[name] };
+      drag = { name, handle, position: capturePosition(), pointerId: event.pointerId, x: event.clientX, width: widths[name] };
       handle.setPointerCapture(event.pointerId);
       document.body.classList.add('resizing-sidebar');
     });
@@ -83,9 +84,11 @@ export function initSidebarWidths(loadPreference, savePreference) {
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, finish);
     const reset = () => {
+      const position = capturePosition();
       if (name === 'outline' && reading()) delete readingWidths[tab()];
       else delete preferred[name];
       refresh();
+      if (position) restorePosition(position);
       save(name);
     };
     handle.addEventListener('dblclick', reset);
@@ -93,9 +96,11 @@ export function initSidebarWidths(loadPreference, savePreference) {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(event.key)) return;
       event.preventDefault();
       if (event.key === 'Enter') return reset();
+      const position = capturePosition();
       const step = event.shiftKey ? 32 : 8;
       setWidth(name, event.key === 'Home' ? limits[name][0] : event.key === 'End' ? maximums[name] :
         widths[name] + (event.key === 'ArrowRight' ? 1 : -1) * direction * step);
+      if (position) restorePosition(position);
       save(name);
     });
   }

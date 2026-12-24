@@ -27,7 +27,7 @@ export function selectionText(range) {
   for (const formula of fragment.querySelectorAll(selector)) {
     formula.replaceWith(document.createTextNode(formulaMarkdown(formula)));
   }
-  fragment.querySelectorAll('.code-bar, .diagram-bar, .diagram-status, [hidden], img').forEach(node => node.remove());
+  fragment.querySelectorAll('.table-actions, .code-bar, .diagram-bar, .diagram-status, [hidden], img').forEach(node => node.remove());
   // Let the browser preserve line breaks, table cells and preformatted code.
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;opacity:0';

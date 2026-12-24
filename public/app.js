@@ -1,3 +1,6 @@
+import { readingPosition } from './reading-position.js';
+import { searchRuns, nearestMatch } from './document-search.js';
+import { initTableCopy } from './table-copy.js';
 import { initReadingPanel } from './reading-panel.js';
 import { createReadingStore } from './reading-store.js';
 import { initFormulaCopy, formulaMarkdown } from './formula-copy.js';
@@ -36,7 +39,6 @@ function saveBrowserPreference(key, value) {
     setStorageWarning(key, '浏览器未能保存阅读偏好，本次调整仅在当前页面有效；请检查存储权限或可用空间');
   }
 }
-const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowserPreference);
 const model = {
   token: '',
   files: [],
@@ -169,6 +171,9 @@ function svgIcon(name, className = '') {
   }
   return svg;
 }
+const { capturePosition, restorePosition } = readingPosition(article, pane, model);
+const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowserPreference, capturePosition, restorePosition);
+const tabPositions = new Map();
 const tools = initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
@@ -192,8 +197,10 @@ function applyPreferences() {
   document.querySelectorAll('.swatches button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.accent === accent)));
 }
 function updatePreferences(values) {
+  const position = capturePosition();
   Object.assign(model.preferences, values);
   applyPreferences();
+  if (position) { restorePosition(position); updateProgress(); }
   clearTimeout(preferenceTimer);
   preferenceTimer = setTimeout(async () => {
     try { await api('preferences', model.preferences); $('#appearance-error').textContent = ''; }
@@ -466,6 +473,7 @@ function applyReadingRecord(record, type, occupiedByBlock) {
 function renderReadingDecorations() {
   if (!model.current) { updateReadingCounts(); return; }
   const searchWasOpen = !$('#find-bar').hidden;
+  const previous = searchWasOpen ? currentMatch() : null;
   if (searchWasOpen) clearMatches();
   clearReadingDecorations();
   const occupiedByBlock = new Map();
@@ -473,7 +481,7 @@ function renderReadingDecorations() {
   model.clozes.forEach(record => applyReadingRecord(record, 'cloze', occupiedByBlock));
   updateReadingCounts();
   readingPanel.refresh();
-  if (searchWasOpen) searchDocument();
+  if (searchWasOpen && !model.loading) searchDocument(previous);
 }
 const readingPanel = initReadingPanel({
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
@@ -886,7 +894,7 @@ function renderLibrary() {
           hideDocument(file.id);
         });
 
-        fileItem.append(icon, text, hideBtn);
+        fileItem.append(icon, text, tools.favorites.star(file.id, true), hideBtn);
         fileItem.addEventListener('click', () => openDocument(file.id));
         parentEl.append(fileItem);
       }
@@ -937,28 +945,11 @@ $('#hidden-toggle').addEventListener('click', () => {
 });
 $('#restore-all-hidden').addEventListener('click', restoreAllHidden);
 
-function capturePosition() {
-  if (!model.current) return null;
-  const top = pane.getBoundingClientRect().top;
-  const blocks = [...article.querySelectorAll('[data-block],h1,h2,h3,h4,h5,h6')];
-  const block = blocks.find(node => node.getBoundingClientRect().bottom > top + 20);
-  const headings = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')];
-  const heading = headings.filter(node => node.getBoundingClientRect().top <= top + 80).at(-1) || headings[0];
-  return { id: model.current.id, anchor: heading?.id || '', quote: block?.textContent.trim().slice(0, 250) || '', offset: block ? block.getBoundingClientRect().top - top : 0, ratio: Math.max(0, Math.min(1, pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight))) };
-}
-function restorePosition(position) {
-  if (!position) { pane.scrollTop = 0; return; }
-  const blocks = [...article.querySelectorAll('[data-block],h1,h2,h3,h4,h5,h6')];
-  const matches = position.quote ? blocks.filter(node => node.textContent.trim().slice(0, 250) === position.quote) : [];
-  const block = matches.length === 1 ? matches[0] : null;
-  const heading = position.anchor ? document.getElementById(position.anchor) : null;
-  if (block) pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - position.offset;
-  else if (heading && article.contains(heading)) pane.scrollTop += heading.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
-  else pane.scrollTop = position.ratio * (pane.scrollHeight - pane.clientHeight);
-}
 async function persistPosition(position = capturePosition()) {
   if (!position || restoring) return;
-  try { await api('progress', position); }
+  const { id, anchor, quote, offset, ratio } = position;
+  tabPositions.set(id, position);
+  try { await api('progress', { id, anchor, quote, offset, ratio }); }
   catch (error) { $('#connection').textContent = `阅读进度未保存：${error.message}`; }
 }
 function updateProgress() {
@@ -1358,14 +1349,16 @@ async function refreshDiagramTheme() {
   await renderDiagrams(model.loadSequence, { rerender: true });
   if (position && !restoring) restorePosition(position);
 }
+const prepareTables = initTableCopy(article, svgIcon, toast);
 async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
   if (!readingPanel.canLeave()) return;
   const sequence = ++model.loadSequence;
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
   if (sequence !== model.loadSequence) return;
+  const previous = refresh ? currentMatch() : null;
+  const position = refresh ? capturePosition() : tabPositions.get(id);
   readingPanel.reset();
   hideSelectionToolbar();
-  const position = refresh ? capturePosition() : null;
   model.loading = true;
   try {
     const data = await api(`document?id=${encodeURIComponent(id)}`);
@@ -1380,7 +1373,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
       formula.tabIndex = 0;
       formula.setAttribute('aria-label', '数学公式，按 Enter 打开复制选项');
     }
-    article.querySelectorAll('table').forEach(table => { const wrapper = element('div', 'table-scroll'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', '数据表格'); table.replaceWith(wrapper); wrapper.append(table); });
+    prepareTables();
     $('#breadcrumb').textContent = data.relativePath.split(/[/\\]/).join('  ›  ');
     $('#breadcrumb').title = data.path;
     tools.sync(!refresh);
@@ -1400,7 +1393,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     if (hash) goToAnchor(hash); else restorePosition(position || data.progress);
     restoring = false;
     updateProgress();
-    if (!$('#find-bar').hidden) searchDocument();
+    if (!$('#find-bar').hidden) searchDocument(previous);
     await persistPosition();
     if (refresh) toast('源文档已更新，阅读位置已恢复');
   } catch (error) {
@@ -1457,40 +1450,25 @@ function clearMatches() {
   model.matchIndex = -1;
   $('#find-count').textContent = '0 / 0';
 }
-function searchDocument() {
-  clearMatches();
-  const query = $('#find-query').value.trim().toLocaleLowerCase();
-  if (!query) return;
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement.closest('.diagram,.katex,button,script,style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const node of nodes) {
-    const text = node.textContent;
-    const lower = text.toLocaleLowerCase();
-    let offset = 0, index = lower.indexOf(query), fragment;
-    if (index < 0) continue;
-    fragment = document.createDocumentFragment();
-    while (index >= 0 && model.matches.length < 3000) {
-      fragment.append(document.createTextNode(text.slice(offset, index)));
-      const mark = element('mark', '', text.slice(index, index + query.length));
-      mark.dataset.search = 'true';
-      fragment.append(mark);
-      model.matches.push(mark);
-      offset = index + query.length;
-      index = lower.indexOf(query, offset);
-    }
-    fragment.append(document.createTextNode(text.slice(offset)));
-    node.replaceWith(fragment);
-  }
-  if (model.matches.length) selectMatch(0);
+function currentMatch() {
+  const hit = model.matches[model.matchIndex];
+  return hit && { hit, index: model.matchIndex, top: hit.marks[0].getBoundingClientRect().top };
 }
-function selectMatch(index) {
+function searchDocument(previous = null) {
+  clearTimeout(findTimer);
+  clearMatches();
+  const query = $('#find-query').value.trim();
+  if (!query) return;
+  model.matches = searchRuns(article, query);
+  if (model.matches.length) selectMatch(nearestMatch(model.matches, previous?.hit, previous?.index), previous?.top);
+}
+function selectMatch(index, top) {
   if (!model.matches.length) return;
-  model.matches[model.matchIndex]?.classList.remove('current');
+  model.matches[model.matchIndex]?.marks.forEach(mark => mark.classList.remove('current'));
   model.matchIndex = (index + model.matches.length) % model.matches.length;
-  const mark = model.matches[model.matchIndex];
-  mark.classList.add('current');
-  pane.scrollTop += mark.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;
+  const { marks } = model.matches[model.matchIndex];
+  marks.forEach(mark => mark.classList.add('current'));
+  pane.scrollTop += marks[0].getBoundingClientRect().top - (top ?? pane.getBoundingClientRect().top + pane.clientHeight / 3);
   $('#find-count').textContent = `${model.matchIndex + 1} / ${model.matches.length}${model.matches.length === 3000 ? '+' : ''}`;
 }
 function showFind() { $('#find-bar').hidden = false; $('#find-query').focus(); $('#find-query').select(); }
@@ -1529,17 +1507,21 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !$('#find-bar').hidden) closeFind();
 });
 $('#toggle-library').addEventListener('click', () => {
+  const position = capturePosition();
+  const wasFocused = document.body.classList.contains('focus-reading');
   tools.exitFocus();
   const mobile = matchMedia('(max-width:700px)').matches;
   if (mobile && document.body.classList.contains('toc-mobile')) {
     if (!readingPanel.canLeave()) return;
     readingPanel.close();
   }
-  document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden');
+  if (wasFocused) document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden', mobile);
+  else document.body.classList.toggle(mobile ? 'library-mobile' : 'library-hidden');
   const visible = mobile ? document.body.classList.contains('library-mobile') : !document.body.classList.contains('library-hidden');
   $('#toggle-library').setAttribute('aria-expanded', visible);
   $('#toggle-library').setAttribute('aria-label', `${visible ? '收起' : '展开'}文档库`);
   refreshSidebarWidths();
+  if (position) restorePosition(position);
 });
 async function refreshLibrary() {
   const data = await api('library');
@@ -1547,7 +1529,7 @@ async function refreshLibrary() {
   model.files = data.files;
   model.roots = data.roots;
   if (Array.isArray(data.hiddenFiles)) model.hiddenFiles = data.hiddenFiles;
-  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); }
+  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); tools.favorites.sync(); }
   $('#library-warning').textContent = data.warnings.join('；');
   $('#connection').textContent = '本地文件 · 自动更新';
   if (model.current && !model.loading && !isSelectionEditorOpen()) {
