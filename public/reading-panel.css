@@ -22,7 +22,7 @@
 #record-pane li:not(.is-linked) :is(.annotation-card-note,.annotation-card-quote,.cloze-card-quote) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
 #record-pane .annotation-card-note { font-size: 14px; line-height: 1.7; color: var(--text) }
 #record-pane .annotation-card-actions { align-items: center; gap: 7px; flex-wrap: wrap }
-#record-pane li:not(.is-linked) .annotation-card-actions:has(.color-dot) { display: none }
+#record-pane li:not(.is-linked):not(.is-unresolved) .annotation-card-actions:has(.color-dot) { display: none }
 #record-pane .annotation-card-action { font-size: 12px; color: var(--accent); padding: 5px }
 .color-dot { width: 15px; height: 15px; background: var(--ink); border-radius: 50%; padding: 0 }
 .color-dot[aria-pressed=true] { outline: 1px solid var(--accent); outline-offset: 2px }

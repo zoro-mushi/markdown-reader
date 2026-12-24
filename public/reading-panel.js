@@ -143,6 +143,38 @@ export function initReadingPanel({
     renderReadingDecorations();
     toast(note ? '标注已保存' : '挖空已保存');
   }
+  let repair = null;
+  function cancelRepair() {
+    repair = null;
+    $('#repair-bar').hidden = true;
+    body.classList.remove('repairing');
+    hideSelectionToolbar();
+  }
+  function beginRepair(kind, record) {
+    if (!canLeave()) return;
+    close();
+    repair = { kind, record, doc: model.current };
+    body.classList.add('repairing');
+    $('#repair-bar').hidden = false;
+    getSelection()?.removeAllRanges();
+    pane.focus({ preventScroll: true });
+  }
+  $('#repair-cancel').onclick = cancelRepair;
+  $('#repair-preview').onclick = async () => {
+    const target = repair, anchor = model.pendingSelection;
+    if (!target || !anchor) return;
+    const { doc, record, kind } = target;
+    hideSelectionToolbar();
+    const message = '原文\n' + record.quote + '\n\n新原文\n' + anchor.quote;
+    if (!await confirmInApp(message, { title: '重新关联原文', confirmText: '确认关联' })) return;
+    if (repair !== target || model.current !== doc) return;
+    if (!save(kind, record.id, { ...anchor, sourceFingerprint: doc.fingerprint || '' })) return;
+    cancelRepair();
+    getSelection()?.removeAllRanges();
+    renderReadingDecorations();
+    show(kind, record.id);
+    toast(record.__resolved ? '已重新关联原文' : '关联仍需检查');
+  };
   async function remove(kind, record) {
     const doc = model.current;
     const label = kind === 'annotations' ? '标注' : '挖空';
@@ -187,6 +219,7 @@ export function initReadingPanel({
           actions.append(dot);
         }
       }
+      if (!record.__resolved) actions.append(button('重新关联原文', () => beginRepair(kind, record)));
       actions.append(button(note ? '编辑' : '编辑提示', () => edit(kind, record)), button('删除', () => remove(kind, record)));
     }
     item.append(actions);
@@ -321,6 +354,7 @@ export function initReadingPanel({
   function show(name, id = null) {
     if (!canLeave()) return;
     if (!model.current && name !== 'toc') return toast('请先打开一篇文档');
+    cancelRepair();
     tools.exitFocus();
     const position = capturePosition();
     hideSelectionToolbar();
@@ -352,6 +386,7 @@ export function initReadingPanel({
     updateProgress();
   }
   function reset() {
+    cancelRepair();
     finishEdit();
     resetReview();
     focusRecord(null, false);
@@ -413,12 +448,14 @@ export function initReadingPanel({
   });
   document.addEventListener('keydown', event => {
     if (body.classList.contains('focus-reading') || event.defaultPrevented || event.key !== 'Escape' || $('dialog[open],.diagram.is-expanded') || !$('#find-bar').hidden) return;
+    if (repair) { event.preventDefault(); cancelRepair(); return; }
     if (!settings.hidden) toggleSettings();
     else if (editor) { if (canLeave()) { finishEdit(); refresh(); } }
     else if (shown() && (tab() !== 'toc' || narrow())) close();
   }, true);
   for (const name of ['reader-focus', 'reader-library']) document.addEventListener(name, event => {
     if (!canLeave()) { event.preventDefault(); return; }
+    if (repair) cancelRepair();
     if (tab() !== 'toc' && (event.type === 'reader-library' || model.review.active)) show('toc');
   });
   pane.addEventListener('scroll', align, { passive: true });

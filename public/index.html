@@ -53,7 +53,7 @@
     <nav id="file-list" class="file-list" aria-label="文档列表"></nav>
     <div id="library-warning" class="library-warning" role="status"></div>
     <div id="storage-warning" class="library-warning" role="status" hidden></div>
-    <footer class="library-footer"><span class="status-dot"></span><span id="connection">本地文件 · 自动更新</span><button id="appearance" aria-label="阅读外观设置" title="阅读外观">◐</button></footer>
+    <footer class="library-footer"><span class="status-dot"></span><span id="connection">本地文件 · 自动更新</span><button id="backup-open" title="学习数据与备份" aria-label="学习数据与备份"></button><button id="appearance" aria-label="阅读外观设置" title="阅读外观">◐</button></footer>
   </aside>
   <div id="library-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整文档库宽度" aria-orientation="vertical" aria-controls="library" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
   <main class="workspace">
@@ -77,6 +77,7 @@
       </div>
     </header>
     <nav id="doc-tabs" aria-label="打开的文档" hidden></nav>
+    <div id="repair-bar" hidden><span>在正文中选中新的原文，随后预览并确认关联</span><button id="repair-cancel">取消</button></div>
     <div id="find-bar" class="find-bar" hidden>
       <label for="find-query">正文查找</label><input id="find-query" type="search" placeholder="输入关键词" autocomplete="off"><output id="find-count" aria-live="polite">0 / 0</output><button id="find-previous" aria-label="上一个结果">↑</button><button id="find-next" aria-label="下一个结果">↓</button><button id="find-close" aria-label="关闭查找">×</button>
     </div>
@@ -133,6 +134,18 @@
     <label><input type="checkbox" data-visible="gap" checked> 显示挖空标记</label>
     <button id="toggle-marks">隐藏全部阅读标记</button>
   </div>
+  <dialog id="backup-dialog" aria-labelledby="backup-title">
+    <div class="dialog-heading"><h2 id="backup-title">学习数据与备份</h2><button class="close-dialog" aria-label="关闭">×</button></div>
+    <p>导出此浏览器已保存的批注、高亮、挖空、收藏与最近阅读。备份含原文和答案，请妥善保管。文档库身份与进度需另行备份 .reader-data。</p>
+    <p id="backup-counts"></p>
+    <button class="primary" id="backup-json">导出全部 JSON</button>
+    <button id="backup-md">导出当前文档标注 Markdown</button>
+    <hr>
+    <h3>恢复预览</h3>
+    <p>仅在本机读取 JSON，按文档 ID 和记录 ID 比对，不写入任何记录。</p>
+    <input type="file" accept=".json,application/json" id="backup-file" aria-label="选择备份文件">
+    <output id="backup-result" aria-live="polite"></output>
+  </dialog>
   <dialog id="doc-dialog">
     <div class="dialog-heading"><h2>文档信息</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div>
     <p id="doc-path"></p><p id="doc-stats"></p>
@@ -141,13 +154,14 @@
     <button id="reveal-file">在资源管理器中显示</button>
     <button id="copy-path">复制完整路径</button>
     <button id="copy-relative">复制相对路径</button>
+    <button id="menu-backup">学习数据与备份</button>
     <button id="menu-add">添加文件夹</button>
   </dialog>
   <dialog id="folder-dialog"><form id="folder-form"><div class="dialog-heading"><h2>添加文档文件夹</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。</p><button type="button" id="pick-folder" hidden>选择本地文件夹</button><label for="folder-path">文件夹完整路径</label><input id="folder-path" name="path" placeholder="例如 D:\Notes\Handbooks" required autocomplete="off"><p class="field-note">可从资源管理器地址栏复制路径后粘贴。</p><p id="folder-error" class="error" role="alert"></p><button type="submit" class="primary">添加并读取</button></form></dialog>
   <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-error" class="error" role="alert"></p></dialog>
   <dialog id="hidden-dialog"><div class="dialog-heading"><h2>已隐藏的文档</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>这些文档已从左侧列表中隐藏，本地原文件完好无损。点击可恢复展示。</p><div id="hidden-list" class="hidden-list"></div><div class="dialog-actions"><button id="restore-all-hidden" class="primary">全部恢复展示</button></div></dialog>
   <dialog id="confirm-dialog"><div class="dialog-heading"><h2 id="confirm-title">确认操作</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" type="button">取消</button><button id="confirm-accept" class="primary" type="button">确定</button></div></dialog>
- <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>
+ <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><button id="repair-preview">预览关联</button><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>
   <div id="formula-copy" role="group" aria-label="复制公式" hidden>
     <button type="button" data-format="latex">复制 LaTeX</button>
     <button type="button" id="formula-options" aria-label="更多复制格式" aria-expanded="false" aria-controls="formula-formats">⌄</button>

@@ -147,3 +147,14 @@
   .focus-reading #focus-title { visibility: hidden }
   #focus-time { display: none }
 }
+
+#repair-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px; color: var(--accent); background: var(--accent-soft); font-size: 13px }
+#repair-bar button { flex: none; text-decoration: underline }
+body:not(.repairing) #repair-preview, .repairing #selection-toolbar > :not(#repair-preview) { display: none }
+#confirm-message, #backup-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto }
+#backup-dialog { width: min(520px, 94vw) }
+#backup-dialog input { max-width: 100% }
+#backup-dialog hr { border: 0; border-top: 1px solid var(--line); margin-block: 20px }
+#backup-counts, #backup-result { display: block; color: var(--accent); margin-top: 14px; line-height: 1.8 }
+#backup-open { color: var(--muted); padding: 5px }
+#backup-open:hover, #backup-md:hover { background: var(--accent-soft); color: var(--accent) }

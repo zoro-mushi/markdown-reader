@@ -1,3 +1,4 @@
+import { initBackup } from './learning-backup.js';
 import { readingPosition } from './reading-position.js';
 import { searchRuns, nearestMatch } from './document-search.js';
 import { initTableCopy } from './table-copy.js';
@@ -180,6 +181,7 @@ const tools = initReaderTools({
 });
 
 initFormulaCopy(article, pane, toast);
+initBackup({ model, svgIcon });
 
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
