@@ -177,15 +177,6 @@ export function initReaderTools({
     finally { picker.disabled = false; }
   };
 
-  document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || $('dialog[open]') || $('.diagram.is-expanded')) return;
-    if (event.key === 'Escape' && $('#find-bar').hidden) exitFocus();
-    if (event.isComposing || event.target.closest('input,textarea,select,[contenteditable]')) return;
-    if (!event.shiftKey && !event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      $('#commands').click();
-    }
-  });
   query.placeholder = '搜索文件名或路径';
   let active;
   function progress(percent, heading) {

@@ -178,3 +178,51 @@ test('Reading statistics count prose once and separate code, images and diagrams
   ].join('\n');
   assert.deepEqual(renderMarkdown(source, 'test').stats, { words: 8, codeBlocks: 1, codeLines: 2, images: 1 });
 });
+
+test('Idle polling skips full scans and detects active edits, renames and missed changes', async t => {
+  const { notes, dataDir } = await fixture(t);
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  const main = library.snapshot().files.find(file => file.name === 'main.md');
+  const version = library.version;
+  let scans = 0;
+  const scan = library.performScan.bind(library);
+  library.performScan = () => { scans++; return scan(); };
+  assert.equal((await library.poll(main.id, version)).unchanged, true);
+  await fs.appendFile(main.path, 'updated');
+  const edited = await library.poll(main.id, version);
+  assert.notEqual(edited.files.find(file => file.id === main.id).revision, main.revision);
+  assert.equal(scans, 0);
+  await fs.rename(main.path, path.join(notes, 'renamed.md'));
+  const renamed = await library.poll(main.id, edited.version);
+  assert.equal(renamed.files.find(file => file.id === main.id).name, 'renamed.md');
+  assert.equal(scans, 1);
+  library.lastScan = 0;
+  assert.equal((await library.poll(main.id, renamed.version)).unchanged, true);
+  await fs.writeFile(path.join(notes, 'another.md'), '# new');
+  library.lastScan = 0;
+  assert.equal((await library.poll(main.id, renamed.version)).files.length, 3);
+  await fs.rename(notes, notes + '-offline');
+  const offline = await library.poll(main.id, library.version);
+  assert.equal(offline.files.length, 0);
+  assert(offline.warnings.length);
+  await fs.rename(notes + '-offline', notes);
+  library.lastScan = 0;
+  assert((await library.poll(main.id, offline.version)).files.some(file => file.id === main.id));
+});
+
+test('Identical progress avoids disk writes but switching documents updates the last document', async t => {
+  const { notes, dataDir } = await fixture(t);
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  const [a, b] = library.snapshot().files;
+  const position = { id: a.id, anchor: '', offset: 0, ratio: 0, quote: '' };
+  await library.progress(position);
+  const previous = library.writeQueue;
+  await library.progress(position);
+  assert.equal(library.writeQueue, previous);
+  await library.progress({ ...position, id: b.id });
+  await library.progress(position);
+  assert.equal(library.state.lastDocument, a.id);
+  assert.notEqual(library.writeQueue, previous);
+});

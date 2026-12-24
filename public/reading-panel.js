@@ -449,7 +449,7 @@ export function initReadingPanel({
   document.addEventListener('keydown', event => {
     if (body.classList.contains('focus-reading') || event.defaultPrevented || event.key !== 'Escape' || $('dialog[open],.diagram.is-expanded') || !$('#find-bar').hidden) return;
     if (repair) { event.preventDefault(); cancelRepair(); return; }
-    if (!settings.hidden) toggleSettings();
+    if (!settings.hidden) { event.preventDefault(); toggleSettings(); }
     else if (editor) { if (canLeave()) { finishEdit(); refresh(); } }
     else if (shown() && (tab() !== 'toc' || narrow())) close();
   }, true);

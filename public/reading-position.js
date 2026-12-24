@@ -17,13 +17,31 @@ export function positionIndex(texts, position, sections) {
 }
 
 export function readingPosition(article, pane, model) {
+  let owner, cached;
+  function documentBlocks() {
+    if (owner !== model.current || !cached) {
+      owner = model.current;
+      cached = [...article.querySelectorAll(selector)];
+    }
+    return cached;
+  }
   function capturePosition() {
     if (!model.current) return null;
     const top = pane.getBoundingClientRect().top;
-    const blocks = [...article.querySelectorAll(selector)];
-    const index = blocks.findIndex(node => node.getBoundingClientRect().bottom > top + 20);
+    const blocks = documentBlocks();
+    let low = 0, high = blocks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (blocks[mid].getBoundingClientRect().top <= top + 20) low = mid + 1;
+      else high = mid;
+    }
+    let index = Math.max(0, low - 1);
+    if (index < blocks.length - 1 && blocks[index].getBoundingClientRect().bottom <= top + 20) index++;
     const block = blocks[index];
-    const heading = blocks.slice(0, index + 1).findLast(node => node.matches('h1,h2,h3,h4,h5,h6'));
+    let heading;
+    for (let i = index; i >= 0 && blocks[i]; i--) {
+      if (/^H[1-6]$/.test(blocks[i].tagName)) { heading = blocks[i]; break; }
+    }
     return {
       id: model.current.id, anchor: heading?.id || '', quote: excerpt(block),
       index, previous: excerpt(blocks[index - 1]), next: excerpt(blocks[index + 1]),
@@ -34,7 +52,13 @@ export function readingPosition(article, pane, model) {
   function restorePosition(position) {
     if (!position) { pane.scrollTop = 0; return; }
     if (position.id && position.id !== model.current?.id) return;
-    const blocks = [...article.querySelectorAll(selector)];
+    const blocks = documentBlocks();
+    const exact = blocks[position.index];
+    if (exact && excerpt(exact) === position.quote && excerpt(blocks[position.index - 1]) === position.previous &&
+        excerpt(blocks[position.index + 1]) === position.next) {
+      pane.scrollTop += exact.getBoundingClientRect().top - pane.getBoundingClientRect().top - position.offset;
+      return;
+    }
     let section = '';
     const sections = blocks.map(node => {
       if (node.matches('h1,h2,h3,h4,h5,h6')) section = node.id;

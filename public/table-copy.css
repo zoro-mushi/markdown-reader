@@ -1,0 +1,26 @@
+.table-box { margin: 20px 0 }
+.table-box .table-scroll { margin: 0 }
+.table-actions {
+  position: relative; display: flex; align-items: center; margin-bottom: 7px;
+  font-size: 13px; line-height: 1.5; color: var(--muted); user-select: none;
+}
+.table-actions > span { margin-right: auto; font-size: 12px }
+.table-actions > button {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
+  color: var(--card); background: var(--accent); border-radius: 6px 0 0 6px; height: 34px;
+}
+.table-actions > .table-toggle { border-radius: 0 6px 6px 0; border-left: 1px solid #ffffff66; padding-inline: 7px }
+.table-actions > button:hover { filter: brightness(1.12) }
+.table-options {
+  position: absolute; z-index: 6; right: 0; top: calc(100% + 4px); padding: 5px;
+  background: var(--card); border: 1px solid var(--line); color: var(--text);
+  border-radius: 10px; box-shadow: 0 10px 35px #14234426; width: min(228px, 100%);
+}
+.above { top: auto; bottom: calc(100% + 4px) }
+.table-options button { display: block; width: 100%; text-align: left; padding: 9px 13px; font-size: 14px }
+.table-options small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px }
+.table-options button:hover, .table-options button:focus-visible { background: var(--accent-soft); color: var(--accent) }
+.table-options { overflow: auto; overscroll-behavior: contain }
+.table-options > div { display: flex; align-items: center; gap: 6px; padding-left: 10px }
+.table-options input { min-width: 0; width: 76px; flex: none; padding: 5px; background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 5px }
+.table-options > small { padding: 5px 10px }

@@ -52,7 +52,13 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
       }
       if (req.method !== 'GET') return send(res, 405, { error: '不支持该方法' });
       if (url.pathname === '/api/bootstrap') return send(res, 200, { token, canPickFolder, preferences: library.state.preferences, lastDocument: library.state.lastDocument, ...library.snapshot() });
-      if (url.pathname === '/api/library') { await library.scan(); return send(res, 200, library.snapshot()); }
+      if (url.pathname === '/api/library') {
+        if (url.searchParams.get('poll') === '1') {
+          return send(res, 200, await library.poll(url.searchParams.get('doc'), url.searchParams.get('since')));
+        }
+        await library.scan();
+        return send(res, 200, library.snapshot());
+      }
       if (url.pathname === '/api/document') return send(res, 200, await library.document(url.searchParams.get('id')));
       if (url.pathname === '/api/asset') return await file(res, await library.asset(url.searchParams.get('doc'), url.searchParams.get('path') || ''));
       const vendorRoots = [

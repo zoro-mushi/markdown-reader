@@ -87,28 +87,6 @@
 #quick-list small { display: block; color: var(--muted); margin-top: 5px }
 @media (max-height: 580px) { #file-tools { display: none } }
 
-.table-box { margin: 20px 0 }
-.table-box .table-scroll { margin: 0 }
-.table-actions {
-  position: relative; display: flex; align-items: center; margin-bottom: 7px;
-  font-size: 13px; line-height: 1.5; color: var(--muted); user-select: none;
-}
-.table-actions > span { margin-right: auto; font-size: 12px }
-.table-actions > button {
-  display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
-  color: var(--card); background: var(--accent); border-radius: 6px 0 0 6px; height: 34px;
-}
-.table-actions > .table-toggle { border-radius: 0 6px 6px 0; border-left: 1px solid #ffffff66; padding-inline: 7px }
-.table-actions > button:hover { filter: brightness(1.12) }
-.table-options, .saved-menu {
-  position: absolute; z-index: 6; right: 0; top: calc(100% + 4px); padding: 5px;
-  background: var(--card); border: 1px solid var(--line); color: var(--text);
-  border-radius: 10px; box-shadow: 0 10px 35px #14234426; width: min(228px, 100%);
-}
-.above { top: auto; bottom: calc(100% + 4px) }
-.table-options button { display: block; width: 100%; text-align: left; padding: 9px 13px; font-size: 14px }
-.table-options small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px }
-.table-options button:hover, .table-options button:focus-visible { background: var(--accent-soft); color: var(--accent) }
 .toolbar .focus-only, .focus-reading .toolbar-right, .focus-reading #breadcrumb { display: none }
 .focus-reading .toolbar .focus-only { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap }
 #focus-title { flex: 1; min-width: 0; color: var(--muted); overflow: hidden }
@@ -125,7 +103,7 @@
 .saved-row > svg { color: var(--muted); flex: none }
 #quick-list .saved-row > button:not(:first-of-type) { width: auto; flex: none; padding: 9px }
 #quick-list .saved-row > button:first-of-type { flex: 1 1 0; min-width: 0 }
-.saved-menu { position: static; margin: 0 0 8px auto; width: 100%; box-shadow: none; background: var(--page); display: flex; flex-wrap: wrap }
+.saved-menu { margin: 0 0 8px auto; width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 5px; background: var(--page); display: flex; flex-wrap: wrap }
 #quick-list .saved-menu > button { width: auto; font-size: 13px }
 #quick-list .saved-menu button { display: flex; align-items: center; gap: 9px }
 .tree-star { padding: 3px; display: inline-flex; color: var(--muted) }
@@ -148,17 +126,6 @@
   #focus-time { display: none }
 }
 
-#repair-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px; color: var(--accent); background: var(--accent-soft); font-size: 13px }
-#repair-bar button { flex: none; text-decoration: underline }
-body:not(.repairing) #repair-preview, .repairing #selection-toolbar > :not(#repair-preview) { display: none }
-#confirm-message, #backup-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto }
-#backup-dialog { width: min(520px, 94vw) }
-#backup-dialog input { max-width: 100% }
-#backup-dialog hr { border: 0; border-top: 1px solid var(--line); margin-block: 20px }
-#backup-counts, #backup-result { display: block; color: var(--accent); margin-top: 14px; line-height: 1.8 }
-#backup-open { color: var(--muted); padding: 5px }
-#backup-open:hover, #backup-md:hover { background: var(--accent-soft); color: var(--accent) }
-
 #commands { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; width: 100%; margin: -8px 0 8px; padding: 6px }
 #commands kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px }
 #command-dialog { width: min(580px, 94vw) }
@@ -169,8 +136,3 @@ body:not(.repairing) #repair-preview, .repairing #selection-toolbar > :not(#repa
 #tab-actions { margin: 10px 0; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
 #tab-name { overflow-wrap: anywhere }
 #commands:hover, #command-list .active, #command-list button:hover, #tab-actions button:hover { background: var(--accent-soft); color: var(--accent) }
-
-.table-options { overflow: auto; overscroll-behavior: contain }
-.table-options > div { display: flex; align-items: center; gap: 6px; padding-left: 10px }
-.table-options input { min-width: 0; width: 76px; flex: none; padding: 5px; background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 5px }
-.table-options > small { padding: 5px 10px }
