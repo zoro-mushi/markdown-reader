@@ -29,7 +29,7 @@ cd markdown-reader
 
 ### Windows
 
-当前机器已安装项目依赖时，双击 `start.cmd`，浏览器会自动打开 `http://127.0.0.1:4318`。运行期间保留启动窗口；关闭窗口或按 `Ctrl+C` 停止服务。
+当前机器已安装项目依赖时，双击 `start.cmd` 可在前台启动并打开 `http://127.0.0.1:4318`；双击 `start-silent.vbs` 可**无黑框后台启动**。服务已在运行时再次双击会直接复用现有实例并打开页面，不再报错退出。停止后台服务可双击 `stop.cmd` 或运行 `npm.cmd run stop`。
 
 首次在另一台机器运行时，需要 Node.js 22 或更新版本，然后在项目目录执行：
 
@@ -45,9 +45,40 @@ macOS、Linux 或其他终端环境可使用：
 ~~~~sh
 npm ci
 npm start
+# 或 ./start.sh / ./stop.sh；macOS Finder 可双击 start.command
 ~~~~
 
 依赖只安装在项目目录。首次安装需要联网；正常阅读与 Mermaid 渲染使用本地资源。文档自身引用的远程图片和外链仍然需要网络。
+
+### 外部配置与数据目录
+
+为便于随时整包更新代码而不影响个人数据，阅读器支持将配置文件和数据目录放到项目外：
+
+- 优先级：`CLI 参数` > `环境变量（READER_PORT / READER_DATA_DIR / READER_OPEN_MODE）` > `应用目录 reader.config.json` > `用户级 config.json` > `默认值`。
+- 默认配置路径：Windows `%LOCALAPPDATA%\markdown-reader\config.json`、macOS `~/Library/Application Support/markdown-reader/config.json`、Linux `~/.config/markdown-reader/config.json`。
+- 未显式指定 `dataDir` 时：若项目内已存在旧版 `.reader-data/state.json`，将继续沿用旧目录以保护既有数据；全新部署默认使用系统用户数据目录（如 `%LOCALAPPDATA%\markdown-reader\data` 或 `~/.local/share/markdown-reader/data`）。
+- 常用命令：`npm run config:show` 查看当前生效配置，`npm run config:init` 生成用户级外部配置（加 `-- --portable` 可在应用目录生成 `reader.config.json`）。
+
+### 快捷方式与无黑框启动
+
+- `npm run shortcut`：创建桌面快捷方式（默认 `--mode app`，优先以 Edge/Chrome 独立无地址栏 App 窗口打开，找不到时自动回退默认浏览器）。
+- 可选参数：`-- --target start-menu|both`、`-- --mode browser`、`-- --stop-shortcut`（同时创建停止快捷方式）、`-- --remove`、`-- --dry-run`。
+- 通过启动脚本运行的服务可在 `Ctrl + K` 快捷操作中选择「停止本地阅读器服务」，或运行 `npm run stop` / `stop.cmd` / `stop.sh` 优雅关闭。也支持直接将文件夹拖放到启动脚本上或传 `-- --add-root <目录>` 注册文档目录。
+
+### 内网离线打包与增量更新
+
+高频迭代更新内网环境时，可将**代码包**与**依赖包**分离打包（白名单机制，自动剔除 `.git/`、`examples/`、`tests/`、`docs/`、`README.md` 与任何 `.reader-data/` / 隐私导出文件，并生成 `BUILD_INFO.json`）：
+
+~~~~sh
+# 平时代码迭代：仅打包运行代码（约百 KB 级），传到内网直接解压覆盖即可
+npm run pack:code
+
+# 首次部署或 package-lock.json 变更时：
+npm run pack:full   # 含精简后的离线 node_modules（默认裁剪未用文档、source map 与多余 Mermaid 产物）
+npm run pack:deps   # 仅打包精简后的离线 node_modules
+~~~~
+
+如需保留未裁剪的完整 `node_modules`，可附加 `-- --no-prune-vendor`。启动时若检测到 `BUILD_INFO.json` 与 `node_modules/.reader-lock-sha256` 中的锁文件哈希不一致，会打印提醒。
 
 ## 使用
 
@@ -106,7 +137,7 @@ npm start
 ## 数据与迁移
 
 - **正文：** 始终来自你添加的 MD 文件，应用不修改或删除源文件。
-- **阅读数据：** .reader-data/state.json 保存文件夹、文档身份、主题、阅读位置。这个文件位于项目目录，不依赖浏览器缓存。
+- **阅读数据：** 默认位于外部用户数据目录（全新部署）或沿用项目内旧版 `.reader-data/state.json`，保存文件夹、文档身份、主题、阅读位置；可通过 `READER_DATA_DIR` 或外部配置文件指定。
 - **标注数据：** 标注、高亮和挖空按文档身份保存在当前浏览器的 localStorage 中；不会写回 Markdown，也不会自动同步到其他浏览器或设备。清理浏览器站点数据可能丢失这些记录。
 - **备份：** 退出应用后备份整个 .reader-data 文件夹；MD 文件按原位置另行备份。数据目录包含本机文档路径，不应公开提交。需要保留标注时，还要保留当前浏览器的站点数据。
 - **项目移动：** 可以整体移动项目，保持文档所在路径不变即可继续使用。若文档也被移动，同一卷内的文件身份可帮助恢复关联；跨卷迁移或文件身份变化首版不保证自动关联。
@@ -150,9 +181,11 @@ npm start
 ## 项目结构
 
 ~~~~text
-server.js       本地 HTTP 服务与安全边界
-lib/            文档库、文件扫描、Markdown 渲染与系统文件操作
-public/         阅读器界面、交互和样式
+server.js       本地 HTTP 服务、健康检查与安全边界
+lib/            文档库、配置解析、ZIP 打包、Markdown 渲染与系统操作
+public/         阅读器界面、交互、样式与图标
+scripts/        单实例启动器、快捷方式与内网白名单打包脚本
+start* / stop*  Windows / macOS / Linux 启动与停止脚本
 examples/       可直接添加的示例文档
 tests/          Node 自动测试
 .github/        GitHub Actions 自动测试

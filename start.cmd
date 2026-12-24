@@ -8,9 +8,9 @@ if errorlevel 1 (
   exit /b 1
 )
 if not exist node_modules\markdown-it\package.json (
-  echo Run npm ci in this folder first.
+  echo Missing dependencies. Run npm ci or extract the offline dependency package first.
   pause
   exit /b 1
 )
-node server.js --open
+node "%~dp0scripts\launcher.mjs" start --open %*
 if errorlevel 1 pause

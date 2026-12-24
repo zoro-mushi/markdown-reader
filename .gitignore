@@ -8,3 +8,4 @@ output/
 .workbuddy-ai/
 moye-learning-*.json
 *.md-annotations.md
+reader.config.json

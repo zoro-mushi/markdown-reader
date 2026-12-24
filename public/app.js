@@ -49,6 +49,7 @@ const model = {
   files: [],
   roots: [],
   hiddenFiles: [],
+  canShutdown: false,
   current: null,
   preferences: { mode: 'light', accent: 'blue', fontSize: 18 },
   loading: false,
@@ -182,7 +183,18 @@ const jump = initReadingJump({ model, pane, capturePosition, restorePosition, sv
 const tools = initReaderTools({
   jump,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress,
+  shutdownService: async () => {
+    const ok = await confirmInApp('确定要停止本地阅读器服务吗？停止后当前页面将断开连接，可随时通过快捷方式重新启动。', {
+      title: '停止本地服务',
+      confirmText: '停止服务'
+    });
+    if (!ok) return;
+    try {
+      await api('system/shutdown', {});
+      toast('正在停止本地阅读器服务…');
+    } catch (error) { toast(error.message); }
+  }
 });
 
 $('#formula-copy [data-format=latex]').prepend(svgIcon('copy'));
@@ -1010,6 +1022,7 @@ async function boot() {
       files: data.files,
       roots: data.roots,
       hiddenFiles: data.hiddenFiles || [],
+      canShutdown: Boolean(data.canShutdown),
       preferences: data.preferences
     });
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
