@@ -177,6 +177,10 @@ server.js 提供本地 HTTP 接口；lib/library.js 管理文档与持久数据�
 - 隔离 Chromium 已验证双窗口收藏、专注模式切换及自动更新后保留查找位置。表格复制检查了传给剪贴板接口的 HTML、纯文本、Markdown 和 TSV，尚未实测粘贴到 Word、Excel。
 - 各项进度、验收条件与后续计划见[阅读体验推进清单](docs/reader-improvements.md)。
 
+### 示例维护
+
+新增或调整用户可见功能时，同步更新对应练习、[欢迎页体验清单](examples/welcome.md#全部功能体验清单)和本 README。优先复用现有练习，提交前按[示例维护约定](SPEC.md#示例维护约定)检查链接和操作结果。
+
 ### 本地回归与基准测试
 
 - `npm test` 运行 Node 测试，不需要浏览器。
