@@ -22,6 +22,11 @@
 
 ### 新增
 
+- 新增外部配置文件与外置数据目录支持（`lib/config.js`、`npm run config:show` / `config:init`）：新部署默认将数据存放在系统用户数据目录，已有旧版 `.reader-data/state.json` 时自动兼容保留，支持 CLI / 环境变量 / 配置文件覆盖。
+- 新增单实例健康检查（`GET /api/health`）、受令牌保护的优雅停服（`POST /api/system/shutdown` 与 `Ctrl + K`「停止本地阅读器服务」）、跨平台启动/停止脚本（`start.cmd`、`start-silent.vbs`、`stop.cmd`、`start.sh`、`stop.sh`、`start.command`）及一键桌面快捷方式脚本（`npm run shortcut`，优先浏览器 App 独立窗口模式）。
+- 补充品牌图标（`public/favicon.svg` 与 `public/icon.ico`）。
+- 新增零依赖 ZIP 归档器与内网白名单打包脚本（`npm run pack:code` / `pack:deps` / `pack:full`），分离百 KB 级纯代码增量包与精简离线依赖包，自动生成 `BUILD_INFO.json` 并执行隐私文件黑名单与 Mermaid chunk 自检。
+
 - 长文可返回顶部或跳转至文末，12 秒内可回到原段落。普通与专注阅读均支持。
 - 进入和退出专注使用右上角同一按钮。收起工具栏后保留退出入口。文件行悬停时保持文字宽度。
 - 复制按钮显示处理、成功和输出格式。复习时复制包含未揭晓答案的代码会提前提示。

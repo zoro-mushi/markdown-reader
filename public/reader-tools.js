@@ -6,7 +6,7 @@ const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService
 }) {
   const body = document.body;
   const dialog = $('#doc-dialog');
@@ -14,7 +14,7 @@ export function initReaderTools({
   const focus = $('#focus-mode');
   const picker = $('#pick-folder');
   const tabs = initTabs({ model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
-  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump });
+  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService });
   const icons = {
     'saved-docs': 'star', 'recent-docs': 'history', 'quick-reveal': 'folderOpen', 'quick-copy': 'copy',
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',

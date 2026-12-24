@@ -4,10 +4,21 @@
   "private": true,
   "type": "module",
   "description": "本地 Markdown 阅读器",
+  "bin": {
+    "markdown-reader": "./scripts/launcher.mjs"
+  },
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js --open",
+    "start": "node scripts/launcher.mjs start --open",
     "serve": "node server.js",
+    "stop": "node scripts/launcher.mjs stop",
+    "status": "node scripts/launcher.mjs status",
+    "config:show": "node scripts/launcher.mjs config --show",
+    "config:init": "node scripts/launcher.mjs config --init",
+    "shortcut": "node scripts/shortcut.mjs",
+    "pack:code": "node scripts/pack.mjs --mode code",
+    "pack:deps": "node scripts/pack.mjs --mode deps",
+    "pack:full": "node scripts/pack.mjs --mode full",
     "examples": "node server.js --examples --open",
     "test": "node --test tests/*.test.js"
   },

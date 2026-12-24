@@ -92,8 +92,15 @@ Node.js 22 自带 HTTP/文件 API，markdown-it 解析，浏览器原生 JS/CSS�
 
 当前版本已包含浏览器本地批注、高亮、挖空回忆和 Mermaid 缩放；仍不包含全库正文搜索、内置编辑器、跨设备记录同步、记录导入、云同步和桌面安装包。保留独立文档身份以支持学习记录；旧 HTML 批注数据的迁移需要单独设计与验证。原 HTML 转换技能保持可用。
 
+## 启动、外部配置与离线打包（未发布）
+
+- `lib/config.js` 按 `CLI > 环境变量 > reader.config.json > 用户级 config.json > 默认值` 解析 `port`、`dataDir`、`openMode`；未显式配置且存在旧版 `.reader-data/state.json` 时继续沿用旧目录，否则默认使用系统用户数据目录，实现代码与数据分离。
+- 服务提供受同源校验保护的 `GET /api/health` 与默认关闭、仅 CLI 启动时开启且受 `X-Reader-Token` 校验的 `POST /api/system/shutdown`。`runtime-<port>.json` 以原子替换与受限权限（POSIX `0o600`）写入数据目录，仅在进程退出且 PID 匹配时移除。
+- `scripts/launcher.mjs` 实现单实例复用、后台静默启动、优雅停服与配置查看/初始化；`scripts/shortcut.mjs` 支持 Windows `.lnk`、Linux `.desktop` 和 macOS `.app`（默认优先浏览器 `--app` 模式，缺失时回退默认浏览器）。
+- `scripts/pack.mjs` 与 `lib/zip.js` 基于白名单和隐私黑名单断言生成 `code` / `deps` / `full` 包并写入 `BUILD_INFO.json`；精简打包依赖时自动校核 `mermaid.esm.min.mjs` 及其 chunk 的相对导入闭包，确保离线可运行。
+
 ## 发布约束
 
-- 不提交 .reader-data、个人 Markdown、浏览器导出数据、node_modules 或测试输出。
+- 不提交 .reader-data、reader.config.json、个人 Markdown、浏览器导出数据、node_modules 或测试输出。
 - 服务默认只监听 127.0.0.1，仓库公开不会自动把用户本地文档暴露到网络。
 - 项目采用 MIT 许可证，详见仓库根目录 LICENSE 文件。

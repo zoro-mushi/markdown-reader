@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-export function initCommands({ model, openDocument, openLibrary, reopen, jump }) {
+export function initCommands({ model, openDocument, openLibrary, reopen, jump, shutdownService }) {
   const dialog = $('#command-dialog');
   const input = $('#command-query');
   const list = $('#command-list');
@@ -30,6 +30,9 @@ export function initCommands({ model, openDocument, openLibrary, reopen, jump })
     add('筛选文档库', () => { if (openLibrary() !== false) $('#file-query').focus(); });
     for (const [name, id] of [['最近阅读','recent-docs'], ['我的收藏','saved-docs'], ['阅读外观与主题','appearance'],
       ['添加文件夹','add-folder'], ['学习数据与备份','backup-open']]) add(name, () => $('#' + id).click());
+    if (model.canShutdown && shutdownService) {
+      add('停止本地阅读器服务', shutdownService, '关闭后台服务进程');
+    }
     if (model.current) {
       add('恢复误关标签', reopen);
       if (!model.review.active) {
