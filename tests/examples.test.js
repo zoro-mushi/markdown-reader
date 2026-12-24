@@ -12,9 +12,16 @@ test('Example tour reaches every article and resolves internal links, headings a
   const library = await new Library(tmp).init();
   await library.addRoot(fileURLToPath(new URL('../examples/', import.meta.url)));
   const files = library.snapshot().files;
-  assert(files.length >= 13);
+  assert(files.length >= 17);
   assert.equal(files.filter(file => file.name === 'introduction.md').length, 2);
   const queue = [files.find(file => file.name === 'welcome.md').id];
+  const home = await library.document(queue[0]);
+  const checklist = home.html.split('id="md-全部功能体验清单"')[1]?.split('</table>')[0];
+  assert(checklist, 'Missing feature checklist');
+  const targets = new Set([...checklist.matchAll(/href="\/\?doc=([^"#]+)/g)].map(match => match[1]));
+  for (const file of files) {
+    if (file.id !== queue[0]) assert(targets.has(file.id), file.relativePath);
+  }
   const read = new Set();
   for (const id of queue) {
     if (read.has(id)) continue;

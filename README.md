@@ -73,10 +73,11 @@ npm start
 
 在项目根目录运行 `npm run examples`，浏览器会打开 [示例库](http://127.0.0.1:4328/)。只启动服务可运行 `node server.js --examples`。示例库使用独立目录 `.reader-examples/` 和端口 4328，与默认库的阅读进度、收藏和浏览器批注分开保存。
 
-首次从 [欢迎页](examples/welcome.md) 开始，试着复制第一张流程图，或按 Ctrl + K 搜索文件名。下表列出其余 12 篇练习。
+首次从 [欢迎页](examples/welcome.md) 开始，试着复制第一张流程图，或按 Ctrl + K 搜索文件名。[全部功能体验清单](examples/welcome.md#全部功能体验清单)可直达其余 16 篇练习。涉及外部编辑和添加目录时，请使用仓库外的临时副本。
 
 | 想试什么 | 示例文档 |
 | --- | --- |
+| 熟悉阅读环境 | [文档库管理](examples/notes/library-management.md) · [阅读外观与触屏](examples/notes/reading-appearance.md) · [字数与阅读时间](examples/notes/document-statistics.md) · [自动更新与多窗口收藏](examples/notes/live-update.md) |
 | 复制到其他应用 | [表格、行列与图片](examples/notes/table-playground.md) · [代码与公式](examples/notes/code-and-math.md) · [Mermaid 图集](examples/notes/mermaid-gallery.md) |
 | 管理阅读任务 | [标签、收藏与最近阅读](examples/notes/reading-workspace.md) · [快捷操作](examples/notes/shortcuts.md) |
 | 查找和续读 | [查找与定位](examples/notes/search-and-navigation.md) · [长文与重复段落](examples/scenarios/long-document.md) · 同名文档 [Java](examples/scenarios/java/introduction.md) 和 [Python](examples/scenarios/python/introduction.md) |
