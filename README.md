@@ -14,7 +14,7 @@
 - 支持标题、目录、表格、任务列表、代码高亮与复制、KaTeX 数学公式、本地图片、相对文档链接和 Mermaid。公式可复制为 LaTeX、Markdown 或 PNG。
 - 支持当前文章查找、文件名筛选、阅读位置恢复、浅色/深色模式、强调色和字号调整。
 - 选中文字后可添加黄色/绿色/红色高亮、批注或挖空（支持标题、链接、行内代码、代码块与 KaTeX 公式）；挖空支持揭晓、记忆评级和错项重练。
-- Mermaid 图支持缩放、适应宽度、展开查看、拖拽平移、滚轮/双指缩放、键盘操作、源码复制与导出 SVG/PNG。
+- Mermaid 图支持缩放、适应宽度、展开查看、拖拽平移、滚轮/双指缩放、键盘操作、一键复制 PNG、复制源码与导出 SVG/PNG。
 - 左侧文档库支持全部展开/折叠，以及按名称或更新时间对根目录、子文件夹和文件排序。
 - 两侧导航支持拖拽调宽、浏览器本地记忆和双击恢复默认；窄屏自动切换为抽屉。
 
@@ -63,7 +63,7 @@ npm start
 4. 「挖空」默认显示带虚线的原文。自由复习可逐处揭晓和重新隐藏，不改变评级。顺序复习按正文顺序揭晓和评级，「重练错项」仅包含有点模糊或忘记的可定位记录。
 5. 点击左下角「阅读外观」，分别调整浅色/深色/跟随系统、靛蓝/紫藤/琥珀/玫瑰/石墨，以及 16–24 px 字号。默认浅色靛蓝。
 6. 继续用原编辑器或 AI 工具修改 MD。页面可见时约每 2 秒检查当前文档，每隔约 12 秒补扫文档库。新增文件与其他目录变化可能稍晚出现，大型目录可能需要更久。更新优先恢复原段落位置，无法匹配时回退到章节或阅读比例。
-7. Mermaid 图默认按原始尺寸显示，超出栏宽或过高时自动缩小（不放大小图）；可用「−」「＋」「适应」「展开」控制，展开后完整显示整张图，也支持「复制」源码与导出「SVG」「PNG」。聚焦图形后可用 Ctrl/Command 加滚轮或触控板捏合，以指针位置为中心缩放，触屏支持双指缩放；键盘 +、- 缩放，0 适应，1 恢复原始尺寸。窗口或侧栏宽度变化时自动重新适应。
+7. Mermaid 图默认按原始尺寸显示，超出栏宽或过高时自动缩小（不放大小图）；可用「−」「＋」「适应」「展开」控制，展开后完整显示整张图，点击「复制图片」可复制完整 PNG。旁边的箭头可复制 Mermaid 源码或下载 SVG、PNG。剪贴板受限时可下载图片，超大图建议下载 SVG。聚焦图形后可用 Ctrl/Command 加滚轮或触控板捏合，以指针位置为中心缩放，触屏支持双指缩放；键盘 +、- 缩放，0 适应，1 恢复原始尺寸。窗口或侧栏宽度变化时自动重新适应。
 8. 下次打开时自动恢复上次的文档、阅读位置和外观。窄窗口下通过顶部按钮打开文档库或章节目录。
 9. 拖拽文档库右边界或章节目录左边界调整宽度，双击边界恢复默认。Tab 聚焦分隔线后，可用左右方向键微调、Shift 加方向键加大步幅、Home/End 调至最小/最大宽度、Enter 恢复默认。窗口变窄时临时限制栏宽，放大后恢复偏好宽度。
 
@@ -71,14 +71,16 @@ npm start
 
 ### 示例内容
 
-把项目内的 `examples/` 文件夹添加到阅读器后，可以直接看到以下展示内容：
+在项目根目录运行 `npm run examples`，浏览器会打开 [示例库](http://127.0.0.1:4328/)。只启动服务可运行 `node server.js --examples`。示例库使用独立目录 `.reader-examples/` 和端口 4328，与默认库的阅读进度、收藏和浏览器批注分开保存。
 
-| 示例文件 | 阅读器中的展示内容 |
+首次从 [欢迎页](examples/welcome.md) 开始，试着复制第一张流程图，或按 Ctrl + K 搜索文件名。下表列出其余 12 篇练习。
+
+| 想试什么 | 示例文档 |
 | --- | --- |
-| [`welcome.md`](examples/welcome.md) | 自定义标题、引用、设置表格、任务列表、Mermaid 流程图、可复制 JavaScript 代码、本地图片、跨文档章节链接，以及阅读位置恢复说明。 |
-| [`notes/reading-notes.md`](examples/notes/reading-notes.md) | 子文件夹中的 Markdown、章节目录、章节锚点跳转和返回欢迎文档的相对链接。 |
-| [`notes/mermaid-gallery.md`](examples/notes/mermaid-gallery.md) | Mermaid 小图、中文长标签、竖向长图、时序图与语法错误提示，便于检查图形尺寸和深浅模式效果。 |
-| [`notes/code-and-math.md`](examples/notes/code-and-math.md) | JavaScript/Python 代码高亮、行内与块级 KaTeX 公式、矩阵与宽公式横向滚动示例。 |
+| 复制到其他应用 | [表格、行列与图片](examples/notes/table-playground.md) · [代码与公式](examples/notes/code-and-math.md) · [Mermaid 图集](examples/notes/mermaid-gallery.md) |
+| 管理阅读任务 | [标签、收藏与最近阅读](examples/notes/reading-workspace.md) · [快捷操作](examples/notes/shortcuts.md) |
+| 查找和续读 | [查找与定位](examples/notes/search-and-navigation.md) · [长文与重复段落](examples/scenarios/long-document.md) · 同名文档 [Java](examples/scenarios/java/introduction.md) 和 [Python](examples/scenarios/python/introduction.md) |
+| 复习与备份 | [阅读笔记](examples/notes/reading-notes.md) · [批注与挖空](examples/notes/annotations-and-cloze.md) · [学习记录导出与只读预览](examples/notes/learning-backup.md) |
 
 以下是两个示例文档在鎏页中的实际展示截图，包含左侧文档库、正文和右侧章节目录：
 
@@ -152,7 +154,7 @@ RELEASE.md      发布前检查清单
 
 发布前还应确认：
 
-1. .reader-data、output、node_modules 和测试临时目录没有进入 Git。
+1. .reader-data、.reader-examples、output、node_modules 和测试临时目录没有进入 Git。
 2. 依赖安装后自动测试通过，并在一台干净环境完成一次启动和添加示例目录。
 3. README 中的仓库地址、许可证、版本号和变更记录与实际发布内容一致。
 4. 发布后使用固定版本标签且不重复移动已有标签。发布前确定新版本号并核对包元数据。
@@ -170,13 +172,14 @@ server.js 提供本地 HTTP 接口；lib/library.js 管理文档与持久数据�
 
 ### 开发版验证（2026-12-24）
 
-- Windows / Node.js 22 下通过 21 项自动测试，覆盖表格、旧收藏、定位、查找、备份比对、轮询和进度写入等。
+- Windows / Node.js 22 下通过 22 项自动测试，覆盖表格、旧收藏、定位、查找、备份比对、轮询和进度写入等。
 - 隔离 Chromium 已验证双窗口收藏、专注模式切换及自动更新后保留查找位置。表格复制检查了传给剪贴板接口的 HTML、纯文本、Markdown 和 TSV，尚未实测粘贴到 Word、Excel。
 - 各项进度、验收条件与后续计划见[阅读体验推进清单](docs/reader-improvements.md)。
 
 ### 本地回归与基准测试
 
 - `npm test` 运行 Node 测试，不需要浏览器。
+- `node tests/examples.mjs` 使用下述浏览器环境验证真实示例库，在临时目录保存状态。加 `--screenshots` 可更新本页两张实拍截图。测试解码 PNG 并检查尺寸与颜色，未向系统剪贴板写入数据。
 - `node tests/browser.mjs` 使用已安装的 Playwright 与 Chromium 自动创建临时库，验证标记修复、备份预览、标签、命令、收藏、表格、查找刷新、图表及窄屏布局。剪贴板写入使用测试替身。若项目未安装 Playwright，可通过当前进程的 `READER_PLAYWRIGHT` 指向本机已有的 playwright-core 包目录，通过 `READER_CHROMIUM` 指向浏览器可执行文件。
 - `node tests/benchmark.mjs` 建立 300 篇临时文档测量请求开销。指定 `READER_PLAYWRIGHT` 后还会在浏览器中测量 5000 段长文的位置采集。两个脚本均不访问个人文档库。
 

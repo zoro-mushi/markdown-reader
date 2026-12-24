@@ -3,9 +3,28 @@ title: 从这里开始，安心阅读
 ---
 # 从这里开始，安心阅读
 
-把知识留在 Markdown 文件里，让阅读器照顾其余的事。
+欢迎来到鎏页。先试一个小动作：按 **Ctrl + K**，输入 `table`，看看能找到什么。也可以直接从下方选择一篇练习。
 
-> 这是鎏页的示例文档。添加你自己的手册文件夹后，就可以开始阅读；文件保存后，阅读器会自动同步。
+> 第一次来？打开[线程池练习](./notes/annotations-and-cloze.md)，选中一句话写批注，再试着把关键词挖空。练习记录保存在当前浏览器，不写回 Markdown。
+
+## 从这里选一条路线
+
+- **整理资料**　[复制表格](./notes/table-playground.md) · [复制代码与公式](./notes/code-and-math.md) · [复制 Mermaid 图片](./notes/mermaid-gallery.md)
+- **切换阅读**　[管理标签与收藏](./notes/reading-workspace.md) · [查找与定位](./notes/search-and-navigation.md) · [长文续读](./scenarios/long-document.md)
+- **复习与备份**　[批注和挖空](./notes/annotations-and-cloze.md) · [导出与恢复预览](./notes/learning-backup.md) · [快捷操作速查](./notes/shortcuts.md)
+
+## 先复制一张图
+
+点击图形右上角的「复制图片」，粘贴到支持图片的笔记里。想改图时，展开旁边的箭头，选择「复制 Mermaid 源码」。
+
+```mermaid
+flowchart LR
+    A[阅读原文] --> B[写下批注] --> C[挖空自测]
+    C --> D{记住了吗}
+    D -->|还没| B
+    D -->|记住了| E[归档笔记]
+```
+
 
 ## 一份源文件，就够了
 
@@ -27,7 +46,7 @@ title: 从这里开始，安心阅读
 
 ## 从阅读到理解
 
-目录会跟随当前章节。用 **Ctrl+F** 可以查找正文中的关键词，使用上下箭头跳转结果。
+目录会跟随当前章节。用 **Ctrl+F** 可以查找正文中的关键词，按 Enter 或 Shift + Enter 跳转结果。
 
 - [x] 把 Markdown 文件夹添加到左侧文档库
 - [x] 选择自己喜欢的主题
@@ -73,4 +92,4 @@ console.log(reading);
 
 文档保留原有文件夹结构。左侧搜索框按照文件名和相对路径筛选，不要求额外填写标签。
 
-当前版本支持浏览器本地批注、高亮、挖空回忆和 Mermaid 缩放；全库正文搜索仍会按实际需要再加入。
+试着在左侧输入 `introduction`，通过目录区分 [Java 入门](./scenarios/java/introduction.md) 与 [Python 入门](./scenarios/python/introduction.md)。文档库筛选只匹配文件名和路径，查找正文请使用 Ctrl + F。

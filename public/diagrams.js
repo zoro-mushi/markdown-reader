@@ -1,4 +1,23 @@
-export function initDiagrams({ model, article, element, toast }) {
+import { bindCopyMenu } from './copy-menu.js';
+
+export function initDiagrams({ model, article, element, toast, svgIcon }) {
+  function prepareCopyMenu(node) {
+    const bar = node.closest('.diagram').querySelector('.diagram-copy-group');
+    const toggle = bar.querySelector('.diagram-toggle');
+    const menu = bar.querySelector('.diagram-options');
+    toggle.append(svgIcon('chevron'));
+    bar.firstElementChild.prepend(svgIcon('copy'));
+    const hide = bindCopyMenu(bar, toggle, menu);
+    bar.addEventListener('click', event => {
+      if (menu.contains(event.target)) hide(true);
+    });
+    bar.querySelector('.diagram-copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(node.dataset.mermaid);
+        toast('Mermaid 源码已复制');
+      } catch { toast('复制失败，请展开源码后手动复制'); }
+    };
+  }
   let mermaidPromise;
   let diagramControllers = [];
   let expandedDiagram = null;
@@ -177,6 +196,7 @@ export function initDiagrams({ model, article, element, toast }) {
       else if (action === 'zoom-out') zoomDiagram(controller, controller.scale / DIAGRAM_ZOOM_STEP);
       else if (action === 'fit') fitDiagram(controller);
       else if (action === 'expand') setExpandedDiagram(controller, !figure.classList.contains('is-expanded'));
+      else if (action === 'copy-png') copyPng(controller);
       else if (action === 'export-svg' || action === 'export-png') exportDiagram(controller, action.slice(7));
     }));
     viewport.addEventListener('keydown', event => {
@@ -250,6 +270,7 @@ export function initDiagrams({ model, article, element, toast }) {
     }
     const nodes = [...article.querySelectorAll('[data-mermaid]')];
     if (!nodes.length) return;
+    if (!rerender) nodes.forEach(prepareCopyMenu);
     const run = ++diagramRenderRun;
     const stale = () => sequence !== model.loadSequence || run !== diagramRenderRun;
     try {
@@ -310,7 +331,7 @@ export function initDiagrams({ model, article, element, toast }) {
       const mermaid = await mermaidPromise;
       // Plain SVG text labels (no foreignObject) keep the file portable and the PNG canvas untainted.
       mermaid.initialize({ ...diagramConfig(mode), htmlLabels: false, flowchart: { htmlLabels: false } });
-      try { return (await mermaid.render(`diagram-export-${++diagramExportRun}`, source)).svg; }
+      try { return (await renderMermaidSvg(mermaid, `diagram-export-${++diagramExportRun}`, source)).svg; }
       finally { mermaid.initialize(diagramConfig(mode)); }
     });
     const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
@@ -331,26 +352,46 @@ export function initDiagrams({ model, article, element, toast }) {
     svg.insertBefore(rect, svg.firstChild);
     return { markup: new XMLSerializer().serializeToString(svg), width, height };
   }
+  async function diagramBlob(controller, format) {
+    const { markup, width, height } = await buildExportSvg(controller);
+    const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
+    if (format === 'svg') return blob;
+    const ratio = Math.min(3, Math.max(2, window.devicePixelRatio || 1),
+      8192 / width, 8192 / height, Math.sqrt(16000000 / (width * height)));
+    if (!(ratio >= 1) || width <= 0 || height <= 0) throw new RangeError('图形过大，请下载 SVG');
+    const url = URL.createObjectURL(blob);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = element('canvas');
+      canvas.width = Math.floor(width * ratio);
+      canvas.height = Math.floor(height * ratio);
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      return await new Promise((resolve, reject) =>
+        canvas.toBlob(png => png ? resolve(png) : reject(new Error('PNG 生成失败')), 'image/png'));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function copyPng(controller) {
+    if (!controller.enabled) return;
+    try {
+      // Submit a promise during the click so the browser retains user activation.
+      if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error();
+      const png = diagramBlob(controller, 'png');
+      // A permission denial can reject write() before the browser consumes the blob.
+      png.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      toast('Mermaid 图片已复制');
+    } catch (error) {
+      toast(error instanceof RangeError ? error.message : '图片复制失败，请检查剪贴板权限或下载 PNG / SVG');
+    }
+  }
   async function exportDiagram(controller, format) {
     if (!controller.enabled) return;
     try {
-      const { markup, width, height } = await buildExportSvg(controller);
-      const svgBlob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
-      if (format === 'svg') { downloadBlob(svgBlob, diagramFileName(controller, 'svg')); toast('已导出 SVG'); return; }
-      const url = URL.createObjectURL(svgBlob);
-      try {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        const ratio = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
-        const canvas = element('canvas');
-        canvas.width = Math.round(width * ratio);
-        canvas.height = Math.round(height * ratio);
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        const png = await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 生成失败')), 'image/png'));
-        downloadBlob(png, diagramFileName(controller, 'png'));
-        toast('已导出 PNG');
-      } finally { URL.revokeObjectURL(url); }
+      const blob = await diagramBlob(controller, format);
+      downloadBlob(blob, diagramFileName(controller, format));
+      toast('已导出 ' + format.toUpperCase());
     } catch (error) { toast(`导出失败：${error.message}`); }
   }
   return renderDiagrams;

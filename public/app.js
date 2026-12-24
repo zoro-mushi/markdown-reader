@@ -174,12 +174,14 @@ const { renderLibrary, ensureDocumentVisible } = initTree({
   model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder,
   treeStar: id => tools.favorites.star(id, true)
 });
-const renderDiagrams = initDiagrams({ model, article, element, toast });
+const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
 const tools = initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
 });
 
+$('#formula-copy [data-format=latex]').prepend(svgIcon('copy'));
+$('#formula-options').replaceChildren(svgIcon('chevron'));
 initFormulaCopy(article, pane, toast);
 initBackup({ model, svgIcon });
 
@@ -759,12 +761,6 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
   } finally { if (sequence === model.loadSequence) { restoring = false; model.loading = false; } }
 }
 article.addEventListener('click', async event => {
-  const diagramCopy = event.target.closest('.diagram-copy');
-  if (diagramCopy) {
-    try { await navigator.clipboard.writeText(diagramCopy.closest('.diagram').querySelector('[data-mermaid]').dataset.mermaid); toast('Mermaid 源码已复制'); }
-    catch { toast('复制失败，请展开源码后手动复制'); }
-    return;
-  }
   const copy = event.target.closest('.copy-code');
   if (copy) {
     // 复制时还原挖空内容，保证剪贴板里是原始代码

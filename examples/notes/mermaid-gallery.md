@@ -1,6 +1,8 @@
 # Mermaid 图形示例
 
-用于检查 Mermaid 在不同尺寸、中文长标签与深浅模式下的显示效果。
+先把小图放大，再点「复制图片」。粘贴到支持图片的笔记或聊天输入框，确认拿到的是完整 PNG。缩放和滚动只影响阅读视图。点击右侧箭头可复制 Mermaid 源码，或下载 SVG、PNG。
+
+> 键盘练习：用 Tab 聚焦图形，按 + 或 - 调整比例，0 适应宽度，1 回到原始大小。点击「展开」查看大图。试试切换明暗主题再复制。
 
 ## 小图
 
@@ -50,9 +52,89 @@ sequenceDiagram
     阅读器-->>读者: 显示正文与图形
 ```
 
+## 横向长图
+
+滚动到右侧再复制，检查图片中首尾两个节点是否都在。
+
+```mermaid
+flowchart LR
+    A[收到订单] --> B[核对库存] --> C[打印取餐号] --> D[排队等候] --> E[磨豆] --> F[萃取咖啡] --> G[加入牛奶] --> H[封杯] --> I[核对取餐号] --> J[交付顾客]
+```
+
+## 类图
+
+```mermaid
+classDiagram
+    class Notebook {
+        +String title
+        +addNote()
+    }
+    class Note {
+        +String text
+    }
+    Notebook "1" *-- "*" Note
+```
+
+## 状态图
+
+```mermaid
+stateDiagram-v2
+    [*] --> 待阅读
+    待阅读 --> 阅读中
+    阅读中 --> 待复习
+    待复习 --> 阅读中
+    待复习 --> 已掌握
+    已掌握 --> [*]
+```
+
+## 实体关系图
+
+```mermaid
+erDiagram
+    DOCUMENT ||--o{ NOTE : contains
+    DOCUMENT {
+        string id PK
+        string title
+    }
+    NOTE {
+        string id PK
+        string quote
+    }
+```
+
+## 甘特图
+
+```mermaid
+gantt
+    title 一周阅读安排
+    dateFormat YYYY-MM-DD
+    axisFormat %m-%d
+    section 学习
+    初读 :a, 2026-12-21, 2d
+    做笔记 :b, after a, 2d
+    复习 :after b, 1d
+```
+
+## 思维导图
+
+```mermaid
+mindmap
+  root((阅读))
+    理解
+      标注
+      批注
+    回忆
+      挖空
+      重练
+```
+
 ## 语法错误
+
+下面故意省略了箭头终点。此处应提示渲染失败，图片操作不可用，但仍可从下拉菜单复制源码。其他图形应保持正常。
 
 ```mermaid
 flowchart LR
     A[缺少箭头目标] -->
 ```
+
+[返回体验首页](../welcome.md)

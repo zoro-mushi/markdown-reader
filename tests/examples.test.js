@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Library } from '../lib/library.js';
+
+test('Example tour reaches every article and resolves internal links, headings and images', async t => {
+  const tmp = await mkdtemp(path.join(tmpdir(), 'reader-examples-'));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const library = await new Library(tmp).init();
+  await library.addRoot(fileURLToPath(new URL('../examples/', import.meta.url)));
+  const files = library.snapshot().files;
+  assert(files.length >= 13);
+  assert.equal(files.filter(file => file.name === 'introduction.md').length, 2);
+  const queue = [files.find(file => file.name === 'welcome.md').id];
+  const read = new Set();
+  for (const id of queue) {
+    if (read.has(id)) continue;
+    read.add(id);
+    const doc = await library.document(id);
+    assert(doc.headings.length > 0, doc.relativePath);
+    for (const [, ref] of doc.html.matchAll(/<a [^>]*href="([^"]*)"/g)) {
+      const url = new URL(ref, 'http://localhost/');
+      if (url.origin !== 'http://localhost') continue;
+      const target = ref.startsWith('#') ? id : url.searchParams.get('doc');
+      assert.equal(url.pathname, '/', doc.relativePath + ' → ' + ref);
+      assert(library.files.has(target), ref);
+      queue.push(target);
+      if (url.hash) {
+        const anchor = decodeURIComponent(url.hash.slice(1));
+        assert((await library.document(target)).headings.some(h => h.id === 'md-' + anchor || h.id === anchor), ref);
+      }
+    }
+    for (const [, ref] of doc.html.matchAll(/<img [^>]*src="([^"]*)"/g)) {
+      const url = new URL(ref.replaceAll('&amp;', '&'), 'http://localhost/');
+      await library.asset(id, url.searchParams.get('path'));
+    }
+  }
+  assert.equal(read.size, files.length);
+});

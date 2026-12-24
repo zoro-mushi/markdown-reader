@@ -32,6 +32,8 @@ test('Markdown preserves structure, escapes HTML and produces unique heading anc
   assert.match(output.html, /data-diagram-action="zoom-in"/);
   assert.match(output.html, /data-diagram-action="expand"/);
   assert.match(output.html, /diagram-copy/);
+  assert.match(output.html, /data-diagram-action="copy-png"/);
+  assert.match(output.html, /复制 Mermaid 源码/);
   assert.match(output.html, /data-diagram-action="export-svg"/);
   assert.match(output.html, /data-diagram-action="export-png"/);
   assert.match(output.html, /copy-code/);

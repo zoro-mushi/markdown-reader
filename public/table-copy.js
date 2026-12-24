@@ -1,3 +1,4 @@
+import { bindCopyMenu, closeCopyMenu } from './copy-menu.js';
 import { tableImage } from './table-image.js';
 import { formulaMarkdown } from './formula-copy.js';
 
@@ -52,19 +53,8 @@ async function copyTable(table, format, index) {
 }
 
 export function initTableCopy(article, svgIcon, toast) {
-  let close;
-  document.addEventListener('pointerdown', e => {
-    if (!e.target.closest('.table-actions')) close?.();
-  });
-  window.addEventListener('keydown', e => {
-    if (close && e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-    }
-  }, true);
   return () => {
-    close?.();
+    closeCopyMenu();
     for (const table of article.querySelectorAll('table')) {
       const box = document.createElement('div');
       box.className = 'table-box';
@@ -76,26 +66,7 @@ export function initTableCopy(article, svgIcon, toast) {
       size.textContent = (table.rows.length - 1) + ' 条数据 · ' + table.rows[0].cells.length + ' 列';
       primary.prepend(svgIcon('copy'));
       toggle.append(svgIcon('chevron'));
-      const hide = restore => {
-        menu.hidden = true;
-        toggle.setAttribute('aria-expanded', 'false');
-        close = null;
-        if (restore) toggle.focus({ preventScroll: true });
-      };
-      toggle.onclick = () => {
-        if (!menu.hidden) return hide();
-        close?.();
-        close = hide;
-        menu.hidden = false;
-        toggle.setAttribute('aria-expanded', 'true');
-        const { top, bottom } = toggle.getBoundingClientRect();
-        const bounds = article.closest('#reading-pane').getBoundingClientRect();
-        const below = bounds.bottom - bottom;
-        const above = top - bounds.top;
-        menu.classList.toggle('above', above > below);
-        menu.style.maxHeight = Math.max(90, Math.max(above, below) - 12) + 'px';
-      };
-      bar.onfocusout = e => { if (!menu.hidden && !bar.contains(e.relatedTarget)) hide(); };
+      const hide = bindCopyMenu(bar, toggle, menu);
       const copy = async (format, index) => {
         if (!menu.hidden) hide(true);
         try {

@@ -79,9 +79,17 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { server } = await createReader({ dataDir: process.env.READER_DATA_DIR || undefined });
-    const port = Number(process.env.READER_PORT || 4318);
-    server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? `端口 ${port} 已被占用。若阅读器已经启动，请打开 http://127.0.0.1:${port}；否则通过 READER_PORT 指定其他端口。` : error.message); process.exitCode = 1; });
+    const examples = process.argv.includes('--examples');
+    const dataDir = examples ? path.join(base, '.reader-examples') : process.env.READER_DATA_DIR || undefined;
+    const { server, library } = await createReader({ dataDir });
+    if (examples) {
+      await library.addRoot(path.join(base, 'examples'));
+      if (!library.files.has(library.state.lastDocument)) {
+        library.state.lastDocument = library.snapshot().files.find(file => file.relativePath === 'welcome.md')?.id;
+      }
+    }
+    const port = examples ? 4328 : Number(process.env.READER_PORT || 4318);
+    server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? `端口 ${port} 已被占用。若阅读器已经启动，请打开 http://127.0.0.1:${port}；${examples ? '否则请先释放该端口。' : '否则通过 READER_PORT 指定其他端口。'}` : error.message); process.exitCode = 1; });
     server.listen(port, '127.0.0.1', () => {
       const address = `http://127.0.0.1:${server.address().port}`;
       console.log(`本地 Markdown 阅读器：${address}\n关闭此窗口或按 Ctrl+C 停止服务。`);

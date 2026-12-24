@@ -123,7 +123,9 @@ export function initFormulaCopy(article, pane, toast) {
   }
   function deferHide() {
     clearTimeout(timer);
-    timer = setTimeout(hide, 350);
+    timer = setTimeout(() => {
+      if (!bar.contains(document.activeElement)) hide();
+    }, 350);
   }
 
   document.addEventListener('copy', event => {
@@ -148,8 +150,14 @@ export function initFormulaCopy(article, pane, toast) {
   });
   article.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target.matches('eq, eqn')) {
-      show(event.target);
-      if (target) bar.querySelector('button').focus();
+      event.preventDefault();
+      const wrapper = event.target;
+      // Focus can scroll an off-screen formula into view. Position after that scroll.
+      requestAnimationFrame(() => {
+        if (document.activeElement !== wrapper) return;
+        show(wrapper);
+        if (target) bar.querySelector('button').focus({ preventScroll: true });
+      });
     }
   });
   bar.onpointerenter = () => clearTimeout(timer);
@@ -170,7 +178,7 @@ export function initFormulaCopy(article, pane, toast) {
   }, true);
   options.onclick = () => expand(formats.hidden);
   bar.onclick = async event => {
-    const format = event.target.dataset.format;
+    const format = event.target.closest('[data-format]')?.dataset.format;
     if (!format || !target) return;
     const node = target;
     hide();
