@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { Library, isInside } from './lib/library.js';
+import { LearningStore } from './lib/learning.js';
 import { resolveRuntimeConfig } from './lib/config.js';
 
 const base = path.dirname(fileURLToPath(import.meta.url));
@@ -15,6 +16,12 @@ const pkgVersion = (() => {
 })();
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 
+const bodyLimitFor = pathname => {
+  if (['/api/learning/migrate', '/api/learning/preview', '/api/learning/import'].includes(pathname)) return 16 * 1024 * 1024;
+  if (['/api/learning/change', '/api/learning/list'].includes(pathname)) return 256 * 1024;
+  return 32768;
+};
+
 export async function createReader({
   dataDir = path.join(base, '.reader-data'),
   allowShutdown = false,
@@ -22,6 +29,7 @@ export async function createReader({
   examples = false
 } = {}) {
   const library = await new Library(dataDir).init();
+  const learning = await new LearningStore(dataDir).init();
   let picking = false;
   let shuttingDown = false;
   const token = randomBytes(24).toString('hex');
@@ -42,9 +50,10 @@ export async function createReader({
       const url = new URL(req.url, `http://${expectedHost}`);
       if (req.method === 'POST') {
         if (req.headers['x-reader-token'] !== token || !req.headers['content-type']?.startsWith('application/json')) return send(res, 403, { error: '请求校验失败，请刷新页面' });
+        const limit = bodyLimitFor(url.pathname);
         let bytes = 0;
         const chunks = [];
-        for await (const chunk of req) { bytes += chunk.length; if (bytes > 32768) return send(res, 413, { error: '请求过大' }); chunks.push(chunk); }
+        for await (const chunk of req) { bytes += chunk.length; if (bytes > limit) return send(res, 413, { error: '请求过大' }); chunks.push(chunk); }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!body || typeof body !== 'object') throw new Error('请求格式无效');
         if (url.pathname === '/api/system/shutdown') {
@@ -52,7 +61,7 @@ export async function createReader({
           if (!shuttingDown) {
             shuttingDown = true;
             res.once('finish', () => {
-              Promise.resolve(library.writeQueue).catch(() => {}).finally(() => {
+              Promise.allSettled([library.writeQueue, learning.writeQueue]).finally(() => {
                 if (typeof onShutdown === 'function') onShutdown();
               });
             });
@@ -67,10 +76,24 @@ export async function createReader({
         }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
         else if (url.pathname === '/api/roots') await library.addRoot(body.path);
+        else if (url.pathname === '/api/roots/relink') return send(res, 200, { ok: true, ...(await library.relinkRoot(body.id, body.path)) });
         else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
         else if (url.pathname === '/api/hidden') return send(res, 200, { ok: true, hiddenFiles: await library.updateHidden(body.hidden, body.change) });
         else if (url.pathname === '/api/preferences') await library.preferences(body);
         else if (url.pathname === '/api/progress') await library.progress(body);
+        else if (url.pathname === '/api/learning/change') return send(res, 200, { ok: true, ...(await learning.changeRecord(body)) });
+        else if (url.pathname === '/api/learning/list') return send(res, 200, { ok: true, ...(await learning.updateList(body)) });
+        else if (url.pathname === '/api/learning/migrate') return send(res, 200, { ok: true, ...(await learning.migrateAbsent(body.data)) });
+        else if (url.pathname === '/api/learning/preview') {
+          const plan = learning.planImport(body.backup, library, { strategy: body.strategy, includeMissing: body.includeMissing });
+          return send(res, 200, { strategy: plan.strategy, includeMissing: plan.includeMissing, summary: plan.summary, docMappings: plan.docMappings });
+        }
+        else if (url.pathname === '/api/learning/import') {
+          return send(res, 200, { ok: true, ...(await learning.applyImport(body.backup, library, { strategy: body.strategy, includeMissing: body.includeMissing })) });
+        }
+        else if (url.pathname === '/api/learning/undo-import') {
+          return send(res, 200, { ok: true, ...(await learning.undoImport(body.backupFile)) });
+        }
         else return send(res, 404, { error: '接口不存在' });
         return send(res, 200, { ok: true });
       }
@@ -92,17 +115,24 @@ export async function createReader({
           version: pkgVersion,
           canPickFolder,
           canShutdown: Boolean(allowShutdown),
+          learningRevision: learning.revision,
           preferences: library.state.preferences,
           lastDocument: library.state.lastDocument,
           ...library.snapshot()
         });
       }
+      if (url.pathname === '/api/learning') {
+        return send(res, 200, { storage: 'server', ...learning.snapshot() });
+      }
+      if (url.pathname === '/api/learning/export') {
+        return send(res, 200, learning.exportBackup(library));
+      }
       if (url.pathname === '/api/library') {
         if (url.searchParams.get('poll') === '1') {
-          return send(res, 200, await library.poll(url.searchParams.get('doc'), url.searchParams.get('since')));
+          return send(res, 200, { ...(await library.poll(url.searchParams.get('doc'), url.searchParams.get('since'))), learningRevision: learning.revision });
         }
         await library.scan();
-        return send(res, 200, library.snapshot());
+        return send(res, 200, { ...library.snapshot(), learningRevision: learning.revision });
       }
       if (url.pathname === '/api/document') return send(res, 200, await library.document(url.searchParams.get('id')));
       if (url.pathname === '/api/asset') return await file(res, await library.asset(url.searchParams.get('doc'), url.searchParams.get('path') || ''));
@@ -117,9 +147,12 @@ export async function createReader({
       const resolved = path.resolve(root, decodeURIComponent(relative));
       if (!isInside(root, resolved)) return send(res, 403, { error: '路径不可访问' });
       await file(res, resolved);
-    } catch (error) { send(res, error.code === 'ENOENT' ? 404 : 400, { error: error.code === 'ENOENT' ? '文件不存在或已移动' : error.message }); }
+    } catch (error) {
+      const status = error.statusCode || (error.code === 'ENOENT' ? 404 : 400);
+      send(res, status, { error: error.code === 'ENOENT' ? '文件不存在或已移动' : error.message });
+    }
   });
-  return { server, library, token };
+  return { server, library, learning, token };
 }
 
 export async function probeHealth(port, timeoutMs = 1500) {
@@ -211,6 +244,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       let closing = false;
       let serverRef;
       let libraryRef;
+      let learningRef;
       const gracefulShutdown = async () => {
         if (closing) return;
         closing = true;
@@ -223,13 +257,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           serverRef.close(() => resolve());
           serverRef.closeIdleConnections?.();
         });
-        await Promise.resolve(libraryRef?.writeQueue).catch(() => {});
+        await Promise.allSettled([libraryRef?.writeQueue, learningRef?.writeQueue]);
         await removeOwnRuntimeFile(config.runtimeFile);
         clearTimeout(forceTimer);
         process.exit(0);
       };
 
-      const { server, library, token } = await createReader({
+      const { server, library, learning, token } = await createReader({
         dataDir: config.dataDir,
         allowShutdown: true,
         onShutdown: gracefulShutdown,
@@ -237,6 +271,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       });
       serverRef = server;
       libraryRef = library;
+      learningRef = learning;
 
       if (config.examples) {
         await library.addRoot(examplesDir);

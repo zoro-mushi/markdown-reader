@@ -90,60 +90,188 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function initBackup({ model, svgIcon }) {
+function formatSummary(summary) {
+  return Object.entries(summary).map(([kind, v]) => {
+    const extras = [];
+    if (v.remapped) extras.push('已重映射 ' + v.remapped);
+    if (v.missing) extras.push('未匹配文档 ' + v.missing);
+    return label[kind] + '　新增 ' + v.added + ' · 重复 ' + v.duplicate + ' · 冲突 ' + v.conflict +
+      (extras.length ? '（' + extras.join(' · ') + '）' : '');
+  }).join('\n');
+}
+
+export function initBackup({ model, svgIcon, api, confirmInApp, toast, onRefreshLearning }) {
   const dialog = $('#backup-dialog');
   const input = $('#backup-file');
   const result = $('#backup-result');
   const md = $('#backup-md');
   const json = $('#backup-json');
+  const controls = $('#backup-import-controls');
+  const strategySelect = $('#backup-strategy');
+  const includeMissing = $('#backup-include-missing');
+  const importBtn = $('#backup-import');
+  const undoBar = $('#backup-undo-bar');
+  const undoText = $('#backup-undo-text');
+  const undoBtn = $('#backup-undo');
+
   let request = 0;
+  let pendingBackup = null;
+  let lastBackupFile = '';
+
+  function updateCounts(backup) {
+    $('#backup-counts').textContent = Object.entries(backup.counts).map(([k, count]) => label[k] + ' ' + count).join('　');
+    json.disabled = false;
+    const records = backup.data['moye_annotations:' + model.current?.id] || [];
+    md.disabled = !model.current || !rowsOf('moye_annotations:current', records).rows.length;
+  }
+
+  async function runPreview() {
+    if (!pendingBackup) {
+      controls.hidden = true;
+      return;
+    }
+    const ticket = ++request;
+    try {
+      const preview = await api('learning/preview', {
+        backup: pendingBackup,
+        strategy: strategySelect.value,
+        includeMissing: includeMissing.checked
+      });
+      if (ticket !== request) return;
+      result.textContent = formatSummary(preview.summary) + '\n仅预览，未导入。';
+      controls.hidden = false;
+      importBtn.disabled = false;
+    } catch (error) {
+      if (ticket === request) {
+        controls.hidden = true;
+        result.textContent = error.message;
+      }
+    }
+  }
+
   for (const id of ['#backup-open', '#menu-backup']) {
     const button = $(id);
     button.prepend(svgIcon('copy'));
-    button.onclick = () => {
+    button.onclick = async () => {
       $('#doc-dialog').close();
       dialog.showModal();
       input.value = result.textContent = '';
-      request++;
+      pendingBackup = null;
+      controls.hidden = true;
+      importBtn.disabled = true;
+      undoBar.hidden = !lastBackupFile;
+      if (lastBackupFile) undoText.textContent = `最近自动备份：${lastBackupFile}`;
+      const ticket = ++request;
       md.disabled = json.disabled = true;
       $('#backup-counts').textContent = '';
       try {
-        const backup = backupFrom(localStorage);
-        $('#backup-counts').textContent = Object.entries(backup.counts).map(([k, count]) => label[k] + ' ' + count).join('　');
-        json.disabled = false;
-        const records = backup.data['moye_annotations:' + model.current?.id] || [];
-        md.disabled = !model.current || !rowsOf('moye_annotations:current', records).rows.length;
-      } catch { result.textContent = '无法完整读取学习记录，请检查站点存储权限或损坏记录。原数据未改动。'; }
+        const snapshot = await api('learning');
+        if (ticket !== request) return;
+        updateCounts(snapshot);
+      } catch {
+        if (ticket !== request) return;
+        result.textContent = '无法读取服务端学习记录，请检查本地服务连接。原数据未改动。';
+      }
     };
   }
-  json.onclick = () => {
+
+  json.onclick = async () => {
+    json.disabled = true;
     try {
-      const backup = backupFrom(localStorage);
+      const backup = await api('learning/export');
       download('moye-learning-' + backup.exportedAt.slice(0, 10) + '.json', JSON.stringify(backup, null, 2), 'application/json');
-    } catch { result.textContent = '导出失败，未改动原数据。'; }
+    } catch (error) {
+      result.textContent = '导出失败：' + error.message;
+    } finally {
+      json.disabled = false;
+    }
   };
-  md.onclick = () => {
+
+  md.onclick = async () => {
     try {
       const doc = model.current;
-      const notes = JSON.parse(localStorage.getItem('moye_annotations:' + doc.id));
+      const snapshot = await api('learning');
+      const notes = snapshot.data['moye_annotations:' + doc.id] || [];
       download(doc.name + '-annotations.md', markdownNotes(doc.title, notes), 'text/markdown;charset=utf-8');
     } catch { result.textContent = '无法导出当前标注，请检查记录。'; }
   };
+
   input.onchange = async () => {
     const ticket = ++request;
     const file = input.files[0];
+    pendingBackup = null;
+    controls.hidden = true;
     result.textContent = '';
     if (!file) return;
     try {
-      if (file.size > 64 * 1024 * 1024) throw new Error('备份文件超过 64 MB');
+      if (file.size > 16 * 1024 * 1024) throw new Error('备份文件超过 16 MB');
       const data = JSON.parse(await file.text());
       if (ticket !== request) return;
-      const preview = previewBackup(data, backupFrom(localStorage), new Set(model.files.map(file => file.id)));
-      result.textContent = Object.entries(preview).map(([kind, v]) =>
-        label[kind] + '　新增 ' + v.added + ' · 重复 ' + v.duplicate + ' · 冲突 ' + v.conflict +
-        (v.missing ? '（其中未匹配文档 ' + v.missing + '）' : '')).join('\n') + '\n仅预览，未导入。';
+      pendingBackup = data;
+      await runPreview();
     } catch (error) {
       if (ticket === request) result.textContent = error instanceof SyntaxError ? 'JSON 格式错误，无法预览。' : error.message;
+    }
+  };
+
+  strategySelect.onchange = () => { if (pendingBackup) runPreview(); };
+  includeMissing.onchange = () => { if (pendingBackup) runPreview(); };
+
+  importBtn.onclick = async () => {
+    if (!pendingBackup) return;
+    const labels = {
+      'skip-conflict': '保留本机（跳过冲突）',
+      'keep-newest': '保留较新（按更新时间）',
+      'overwrite-conflict': '覆盖冲突（使用备份）'
+    };
+    const ok = await confirmInApp(
+      `即将按「${labels[strategySelect.value]}」合并备份到服务端学习库。\n导入前会自动备份当前记录到数据目录 backups/，之后可随时撤销。`,
+      { title: '导入并合并学习记录', confirmText: '确认导入' }
+    );
+    if (!ok) return;
+    importBtn.disabled = true;
+    try {
+      const res = await api('learning/import', {
+        backup: pendingBackup,
+        strategy: strategySelect.value,
+        includeMissing: includeMissing.checked
+      });
+      lastBackupFile = res.backupFile || '';
+      undoBar.hidden = !lastBackupFile;
+      undoText.textContent = `导入前已自动备份：${lastBackupFile}`;
+      pendingBackup = null;
+      input.value = '';
+      controls.hidden = true;
+      updateCounts({ counts: res.counts, data: res.data });
+      result.textContent = formatSummary(res.summary) + '\n导入完成。';
+      await onRefreshLearning?.(res);
+      toast?.('学习记录已导入并合并');
+    } catch (error) {
+      result.textContent = '导入失败：' + error.message;
+      importBtn.disabled = false;
+    }
+  };
+
+  undoBtn.onclick = async () => {
+    if (!lastBackupFile) return;
+    const ok = await confirmInApp(`确定恢复到导入前的自动备份（${lastBackupFile}）吗？`, {
+      title: '撤销本次导入',
+      confirmText: '确认撤销'
+    });
+    if (!ok) return;
+    undoBtn.disabled = true;
+    try {
+      const res = await api('learning/undo-import', { backupFile: lastBackupFile });
+      lastBackupFile = '';
+      undoBar.hidden = true;
+      updateCounts({ counts: res.counts, data: res.data });
+      result.textContent = `已撤销导入，恢复至自动备份：${res.restoredFrom}`;
+      await onRefreshLearning?.(res);
+      toast?.('已撤销上次导入');
+    } catch (error) {
+      result.textContent = '撤销失败：' + error.message;
+    } finally {
+      undoBtn.disabled = false;
     }
   };
 }

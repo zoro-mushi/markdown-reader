@@ -6,7 +6,7 @@ const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService, onRevision
 }) {
   const body = document.body;
   const dialog = $('#doc-dialog');
@@ -32,8 +32,14 @@ export function initReaderTools({
   function readIds(key) {
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
-  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
-  $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
+  let recentIds = readIds('moye_recent');
+  function hydrateRecent(entries) {
+    if (!Array.isArray(entries)) return;
+    recentIds = entries.filter(id => typeof id === 'string').slice(0, 30);
+    try { localStorage.setItem('moye_recent', JSON.stringify(recentIds)); } catch { /* Best-effort mirror. */ }
+  }
+  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument, onRevision });
+  $('#recent-docs').onclick = () => favorites.showRecent(recentIds);
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
     () => navigator.clipboard.writeText(model.current.path), toast, '复制失败，请打开文档信息手动复制路径');
@@ -55,8 +61,13 @@ export function initReaderTools({
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
     favorites.sync();
     if (doc && record) {
-      const recent = [doc.id, ...readIds('moye_recent').filter(id => id !== doc.id)].slice(0, 30);
-      saveBrowserPreference('moye_recent', JSON.stringify(recent));
+      const docId = doc.id;
+      recentIds = [docId, ...recentIds.filter(id => id !== docId)].slice(0, 30);
+      saveBrowserPreference('moye_recent', JSON.stringify(recentIds));
+      api('learning/list', { listKind: 'recent', id: docId }).then(res => {
+        if (Array.isArray(res.recent)) hydrateRecent(res.recent);
+        if (res.revision && onRevision) onRevision(res.revision);
+      }).catch(() => {});
     }
     if (doc) {
       const { words, codeBlocks, codeLines, images } = doc.stats;
@@ -192,5 +203,5 @@ export function initReaderTools({
       if (toc.clientHeight) active.scrollIntoView({ block: 'nearest' });
     }
   }
-  return { sync, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
+  return { sync, favorites, hydrateRecent, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

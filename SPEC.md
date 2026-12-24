@@ -99,6 +99,14 @@ Node.js 22 自带 HTTP/文件 API，markdown-it 解析，浏览器原生 JS/CSS�
 - `scripts/launcher.mjs` 实现单实例复用、后台静默启动、优雅停服与配置查看/初始化；`scripts/shortcut.mjs` 支持 Windows `.lnk`、Linux `.desktop` 和 macOS `.app`（默认优先浏览器 `--app` 模式，缺失时回退默认浏览器）。
 - `scripts/pack.mjs` 与 `lib/zip.js` 基于白名单和隐私黑名单断言生成 `code` / `deps` / `full` 包并写入 `BUILD_INFO.json`；精简打包依赖时自动校核 `mermaid.esm.min.mjs` 及其 chunk 的相对导入闭包，确保离线可运行。
 
+## 跨设备迁移与服务端学习库（未发布）
+
+- `lib/library.js` 在 `state.documents[docId]` 中平滑扩展 `rootId`、POSIX 规范化 `relativePath`、`size`、`mtimeMs` 与 `fingerprint`（SHA-256），扫描采用两阶段四级匹配（精确路径 → 物理标识 → `rootId + relativePath` → 唯一孤立内容指纹），并提供跨 OS 路径解析与 `relinkRoot` 重绑定（`POST /api/roots/relink`）。
+- `lib/learning.js` 将批注、高亮、挖空、收藏与最近阅读持久化至数据目录 `learning.json`（保留数组/包装对象与未知字段，删除最后一条保留空集合键防止旧浏览器缓存复活），提供乐观并发校验（409）、`GET /api/learning`、`POST /api/learning/change`、`POST /api/learning/list` 与只补缺失键的 `POST /api/learning/migrate`。
+- 备份导出（`GET /api/learning/export`）兼容 `moye-learning` v1 并附带 `documents` 便携索引；`POST /api/learning/preview` 只读计算跨设备重映射与冲突统计；`POST /api/learning/import` 在导入前原子备份至 `<dataDir>/backups/`（保留最近 20 份），支持 `skip-conflict` / `keep-newest` / `overwrite-conflict` 与 `includeMissing`，并可通过 `POST /api/learning/undo-import` 回滚。
+- 前端通过 `createSyncedReadingStore` 与服务端同步，在 `boot()` 自动执行只补缺失的无损迁移，并通过 `poll()` 中的 `learningRevision` 同步其他浏览器的变更（非编辑/非复习态下刷新）。
+- `lib/desktop.js` 新增 `resolveFolderPickerCommand`，在 Windows（PowerShell）、macOS（`osascript`）和具备图形会话的 Linux（`zenity`/`kdialog`）上支持原生文件夹选择。
+
 ## 发布约束
 
 - 不提交 .reader-data、reader.config.json、个人 Markdown、浏览器导出数据、node_modules 或测试输出。

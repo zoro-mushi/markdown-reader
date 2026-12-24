@@ -8,13 +8,25 @@ export function parseFavorites(raw) {
   return new Set(ids);
 }
 
-export function initFavorites({ model, svgIcon, toast, api, locate, openDocument }) {
+export function initFavorites({ model, svgIcon, toast, api, locate, openDocument, onRevision }) {
   const dialog = $('#quick-dialog');
   const list = $('#quick-list');
   const query = $('#saved-query');
   const toolbar = $('#toolbar-star');
   let saved = new Set();
   let menu, recent;
+  function mirror(entries) {
+    const raw = JSON.stringify(entries);
+    try {
+      const existing = localStorage.getItem(key);
+      if (existing !== null) {
+        try {
+          if (JSON.stringify(JSON.parse(existing)) === raw) return;
+        } catch { return; }
+      }
+      localStorage.setItem(key, raw);
+    } catch { /* Ignore restricted localStorage when server is active. */ }
+  }
   function paint(button, id, withText = false) {
     const selected = saved.has(id);
     const label = selected ? '取消收藏' : '收藏文档';
@@ -34,6 +46,12 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     }
     if (dialog.open && !query.hidden) draw();
   }
+  function hydrate(entries) {
+    if (!Array.isArray(entries)) return;
+    saved = new Set(entries.filter(id => typeof id === 'string'));
+    mirror([...saved]);
+    sync();
+  }
   function reload() {
     try { saved = parseFavorites(localStorage.getItem(key)); }
     catch { toast('无法读取收藏，请检查浏览器站点数据，原记录未改动'); }
@@ -41,26 +59,19 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
   }
   async function change(id, add, before) {
     if (!id) return;
-    const write = () => {
-      const ids = parseFavorites(localStorage.getItem(key));
-      const entries = [...ids];
-      const index = entries.indexOf(id);
-      if (add && index < 0) {
-        const next = entries.indexOf(before);
-        entries.splice(next < 0 ? entries.length : next, 0, id);
-      } else if (!add && index >= 0) entries.splice(index, 1);
-      else return null;
-      localStorage.setItem(key, JSON.stringify(entries));
-      return { next: entries[index] };
-    };
     try {
-      const result = navigator.locks ? await navigator.locks.request(key, write) : write();
-      reload();
-      if (result && !add) {
+      const result = await api('learning/list', { listKind: 'favorites', id, add, before });
+      saved = new Set(result.favorites || []);
+      try { localStorage.setItem(key, JSON.stringify([...saved])); } catch { /* Best-effort mirror. */ }
+      if (result.revision && onRevision) onRevision(result.revision);
+      sync();
+      if (!add) {
         const name = model.files.find(file => file.id === id)?.name || '文档';
         toast('已取消收藏《' + name + '》', { text: '撤销', onClick: () => change(id, true, result.next) });
       }
-    } catch { toast('收藏未保存，请检查站点存储权限、容量或数据格式'); }
+    } catch (error) {
+      toast('收藏未保存：' + error.message);
+    }
   }
   for (const button of [toolbar, $('#star-file'), $('#menu-star')]) {
     button.onclick = () => change(model.current?.id, !saved.has(model.current?.id));
@@ -154,10 +165,11 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     query.hidden = false;
     query.value = '';
     dialog.showModal();
-    reload();
+    if (recent) draw();
+    else sync();
     list.scrollTop = 0;
     query.focus();
-  };
+  }
   $('#saved-docs').onclick = () => show(null);
   dialog.addEventListener('close', () => { hideMenu(); query.hidden = true; });
   dialog.addEventListener('click', event => {
@@ -174,5 +186,5 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     if (event.key === key || event.key === null) reload();
   });
   reload();
-  return { sync, star, showRecent: show };
+  return { sync, hydrate, star, showRecent: show };
 }
