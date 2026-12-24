@@ -1,24 +1,23 @@
-# v0.3.0 发布记录
+# v0.4.0 发布记录
 
-版本日期：2026-09-14。本版提供两侧导航调宽、顶部布局修复与浏览器偏好容错；完整说明见 CHANGELOG。保留已有 v0.1.0、v0.1.1 和 v0.2.0 标签。
+版本日期：2026-12-24。本版汇总自 v0.3.0 以来的 17 个提交，涵盖代码高亮、KaTeX 公式与复制、Mermaid 图片复制与修复、多文档标签/收藏/专注阅读、批注挖空侧栏与备份预览、轮询与长文性能优化、阅读导航与保存重试，以及外部配置、单实例快捷启动、桌面快捷方式与内网白名单打包；完整说明见 CHANGELOG。保留已有 v0.1.0、v0.1.1、v0.2.0 和 v0.3.0 标签。
 
 ## 发布前验证
 
-- [x] 提交范围不包含个人 Markdown、.reader-data、浏览器数据、日志、node_modules 或测试截图。
-- [x] Windows / Node.js 22.22.2 下，在独立临时目录完成 npm ci，现有 6 项自动测试全部通过。
-- [x] 在该干净目录启动 HTTP 服务，验证页面及静态资源可访问、注册 examples 目录并读取示例文档。
-- [x] 浏览器验证两侧拖拽、刷新恢复、双击重置、键盘调整和导航折叠。
-- [x] 检查 390–1920px 多个窗口宽度下的标题完整性、小屏抽屉及正文空间约束。
-- [x] 浏览器故障注入验证偏好损坏、存储读写被禁止时的提示与页面可用性。
-- [x] JavaScript 语法、暂存 diff 空白检查通过。
-- [x] README、SPEC、CHANGELOG、package.json 与 package-lock.json 同步为 v0.3.0。
+- [x] 提交范围不包含个人 Markdown、`.reader-data`、`reader.config.json`、浏览器数据、日志、`node_modules`、`output` 或测试截图。
+- [x] Linux / Node.js 22.23.5 下完成 `npm ci`，34 项自动测试全部通过（含 `examples` 链接检查、后台启动/单实例复用/优雅停服、外部配置优先级与 `pack:full` 解包独立运行校验）。
+- [x] 验证 `npm run pack:code`（46 个文件，376.5 KB → 125.6 KB zip）与 `npm run pack:full`（1,466 个文件，11.79 MB → 3.92 MB zip）并通过 Python `zipfile.testzip()` 完整性校验。
+- [x] GitHub Actions（`Test` 工作流）在 PR #1 上运行通过。
+- [x] 项目所有者已在本机拉取 `feat/portable-launcher-pack` 完成验证并确认可合并至 `master`。
+- [x] `git diff --check` 无空白异常。
+- [x] `README.md`、`SPEC.md`、`CHANGELOG.md`、`RELEASE.md`、`package.json` 与 `package-lock.json` 同步为 v0.4.0。
 
-上述干净目录验证使用当前 Windows 主机，未声称已在另一台机器或所有操作系统完成验收。远程 Linux 测试结果以 GitHub Actions 对应提交记录为准。
+尚未在当前 Linux 容器中实测办公软件实际粘贴效果（Word/Excel）、手机真机触控以及 macOS 双击 `.command`/`.app` 启动流程，后续按实际使用环境补充验收。
 
 ## 发布内容与流程
 
-本版提交到 origin/master，以新建的 v0.3.0 注释标签标记相同提交，并在 GitHub 创建对应 Release。发行说明采用 CHANGELOG 中的 0.3.0 章节，不上传本地文档或测试产物，也不发布 npm 包。
+本版通过 PR 合并至 `origin/master`，以新建的 `v0.4.0` 注释标签标记对应提交，并在 GitHub 创建对应 Release。发行说明采用 `CHANGELOG.md` 中的 `0.4.0` 章节，不上传本地文档、离线包或测试产物，也不发布 npm 包。
 
-发布地址：https://github.com/zoro-mushi/markdown-reader/releases/tag/v0.3.0
+发布地址：https://github.com/zoro-mushi/markdown-reader/releases/tag/v0.4.0
 
 后续修订使用新版本标签，不移动现有标签。远程发布状态以该 Release 页面与 GitHub Actions 为准。

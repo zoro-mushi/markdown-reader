@@ -2,9 +2,7 @@
 
 直接阅读本地 Markdown 文件夹。保存源文件后自动更新页面，无需逐篇生成 HTML。
 
-最近发布版本为 **v0.3.0**（2026-09-14）。下文介绍当前工作树的功能，包含尚未发布的改动。
-
-开发版新增多文档标签、收藏与最近阅读、字数统计、专注阅读和本地文件操作，详见 [更新日志](CHANGELOG.md)。
+当前发布版本为 **v0.4.0**（2026-12-24），详见 [更新日志](CHANGELOG.md) 与 [发布记录](RELEASE.md)。
 
 项目地址：[GitHub](https://github.com/zoro-mushi/markdown-reader)。
 
@@ -216,10 +214,11 @@ server.js 提供本地 HTTP 接口；lib/library.js 管理文档与持久数据�
 
 依赖版本固定并提供锁文件。实现参考 [markdown-it 官方文档](https://github.com/markdown-it/markdown-it) 与 [Mermaid 官方使用说明](https://mermaid.js.org/config/usage)。
 
-### 开发版验证（2026-12-24）
+### v0.4.0 验证（2026-12-24）
 
-- Windows / Node.js 22 下通过 23 项自动测试，覆盖表格、旧收藏、定位、查找、备份比对、轮询和进度写入等。
-- 隔离 Chromium 已验证双窗口收藏、专注模式切换及自动更新后保留查找位置。表格复制检查了传给剪贴板接口的 HTML、纯文本、Markdown 和 TSV，尚未实测粘贴到 Word、Excel。
+- Linux / Node.js 22.23.5 下通过 34 项自动测试（含原有 23 项及新增外部配置、单实例启动/停服、快捷方式计划、`pack:code` / `pack:full` 解包独立运行测试），GitHub Actions `Test` 工作流通过，项目所有者已在本机拉取确认。
+- 验证 `npm run pack:code`（46 个文件，125.6 KB zip）与 `npm run pack:full`（1,466 个文件，3.92 MB zip）并通过完整性校验。
+- Windows / Node.js 22 下此前通过 23 项自动测试及隔离 Chromium 回归（双窗口收藏、专注切换、更新后保留查找位置、表格复制剪贴板输出）；尚未实测粘贴到 Word/Excel、手机真机触控及 macOS `.command`/`.app` 启动。
 - 各项进度、验收条件与后续计划见[阅读体验推进清单](docs/reader-improvements.md)。
 
 ### 示例维护
