@@ -21,10 +21,15 @@
 #folder-toggle-all[aria-expanded=false] svg { transform: rotate(90deg) }
 .file-item, .folder-row { cursor: pointer; user-select: none; transition: background-color .12s }
 .file-item { gap: 5px }
-.file-item .file-action-btn, .folder-row .folder-remove-btn { display: inline-flex }
+.file-item .file-action-btn, .folder-row .folder-remove-btn, .folder-row .folder-relink-btn { display: inline-flex }
+.folder-missing-badge { font-size: 10px; color: #b53d47; background: #b53d471a; padding: 1px 6px; border-radius: 10px; flex: none; white-space: nowrap }
+.folder-relink-btn { padding: 2px 5px; font-size: 11px; border-radius: 4px; color: var(--muted); line-height: 1; flex: none; white-space: nowrap }
+.folder-row.is-missing .folder-relink-btn { color: var(--accent); background: var(--accent-soft); padding: 2px 7px }
+.folder-relink-btn:hover { background: var(--accent-soft); color: var(--accent) }
 @media (hover:hover) and (pointer:fine) {
   .file-item:not(:hover,:focus-within) .file-action-btn,
-  .folder-row:not(:hover,:focus-within) .folder-remove-btn { visibility: hidden }
+  .folder-row:not(:hover,:focus-within) .folder-remove-btn,
+  .folder-row:not(.is-missing):not(:hover,:focus-within) .folder-relink-btn { visibility: hidden }
 }
 #reading-jump {
   position: fixed; z-index: 4; display: inline-flex; align-items: center; gap: 6px;

@@ -1,7 +1,7 @@
 const $ = selector => document.querySelector(selector);
 
 export function initTree({
-  model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder, treeStar
+  model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder, relinkRootFolder, treeStar
 }) {
   function saveCollapsedFolders() {
     saveBrowserPreference('moye_collapsed_folders', JSON.stringify([...model.collapsedFolders]));
@@ -206,8 +206,9 @@ export function initTree({
       const isRootCollapsed = !query && model.collapsedFolders.has(rootKey);
 
       const rootRow = element('div', 'folder-row');
+      if (root.missing) rootRow.classList.add('is-missing');
       rootRow.style.setProperty('--depth', '0');
-      rootRow.title = root.path;
+      rootRow.title = root.missing ? `${root.path}（路径无法访问，可重绑）` : root.path;
       rootRow.tabIndex = 0;
       rootRow.dataset.key = rootKey;
       rootRow.setAttribute('aria-expanded', String(!isRootCollapsed));
@@ -217,7 +218,16 @@ export function initTree({
       const typeIcon = element('span', 'folder-type-icon');
       typeIcon.append(svgIcon(isRootCollapsed ? 'folderClosed' : 'folderOpen'));
       const title = element('span', 'folder-title', root.name);
-      const badge = element('span', 'folder-count-badge', `${rootTree.totalCount} 篇`);
+      const badge = root.missing
+        ? element('span', 'folder-missing-badge', '路径失效')
+        : element('span', 'folder-count-badge', `${rootTree.totalCount} 篇`);
+      const relinkBtn = element('button', 'folder-relink-btn', root.missing ? '重绑' : '↻');
+      relinkBtn.title = '重新绑定文件夹路径（保留文档身份与阅读记录）';
+      relinkBtn.setAttribute('aria-label', `重绑文件夹 ${root.name}`);
+      relinkBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        relinkRootFolder?.(root);
+      });
       const removeBtn = element('button', 'folder-remove-btn', '✕');
       removeBtn.title = '从阅读器移除文件夹（不删除源文件）';
       removeBtn.setAttribute('aria-label', `移除文件夹 ${root.name}`);
@@ -226,7 +236,7 @@ export function initTree({
         removeRootFolder(root);
       });
 
-      rootRow.append(toggleIcon, typeIcon, title, badge, removeBtn);
+      rootRow.append(toggleIcon, typeIcon, title, badge, relinkBtn, removeBtn);
       rootRow.addEventListener('click', () => {
         if (model.collapsedFolders.has(rootKey)) {
           model.collapsedFolders.delete(rootKey);

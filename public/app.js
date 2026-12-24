@@ -7,7 +7,7 @@ import { readingPosition } from './reading-position.js';
 import { searchRuns, nearestMatch } from './document-search.js';
 import { initTableCopy } from './table-copy.js';
 import { initReadingPanel } from './reading-panel.js';
-import { createReadingStore } from './reading-store.js';
+import { createSyncedReadingStore } from './reading-store.js';
 import { initFormulaCopy, formulaMarkdown } from './formula-copy.js';
 import { initReaderTools } from './reader-tools.js';
 import { initSidebarWidths } from './sidebar-widths.js';
@@ -50,6 +50,7 @@ const model = {
   roots: [],
   hiddenFiles: [],
   canShutdown: false,
+  learningRevision: '',
   current: null,
   preferences: { mode: 'light', accent: 'blue', fontSize: 18 },
   loading: false,
@@ -176,6 +177,7 @@ const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowse
 const tabPositions = new Map();
 const { renderLibrary, ensureDocumentVisible } = initTree({
   model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder,
+  relinkRootFolder: root => showFolderDialog(root),
   treeStar: id => tools.favorites.star(id, true)
 });
 const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
@@ -184,6 +186,7 @@ const tools = initReaderTools({
   jump,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress,
+  onRevision: rev => { model.learningRevision = rev; },
   shutdownService: async () => {
     const ok = await confirmInApp('确定要停止本地阅读器服务吗？停止后当前页面将断开连接，可随时通过快捷方式重新启动。', {
       title: '停止本地服务',
@@ -200,7 +203,10 @@ const tools = initReaderTools({
 $('#formula-copy [data-format=latex]').prepend(svgIcon('copy'));
 $('#formula-options').replaceChildren(svgIcon('chevron'));
 initFormulaCopy(article, pane, toast);
-initBackup({ model, svgIcon });
+initBackup({
+  model, svgIcon, api, confirmInApp, toast,
+  onRefreshLearning: payload => applyLearningPayload(payload, { force: true })
+});
 
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
@@ -245,10 +251,15 @@ $('#confirm-dialog').addEventListener('close', () => {
 });
 const annotationColorLabels = { yellow: '黄色', green: '绿色', red: '红色' };
 function displayQuote(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
-const store = createReadingStore({
-  getItem: key => localStorage.getItem(key),
-  setItem: (key, value) => localStorage.setItem(key, value)
-}, setStorageWarning);
+const store = createSyncedReadingStore({
+  api,
+  storage: {
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value)
+  },
+  warn: setStorageWarning,
+  onRevision: rev => { model.learningRevision = rev; }
+});
 function loadReadingRecords(id) {
   model.annotations = store.load('annotations', id);
   model.clozes = store.load('clozes', id);
@@ -552,33 +563,59 @@ function captureSelection() {
   toolbar.style.left = `${left}px`;
   toolbar.style.top = `${Math.max(8, top < 8 ? rect.bottom + 10 : top)}px`;
 }
-function saveDirectHighlight(color) {
+async function saveDirectHighlight(color) {
   if (!model.pendingSelection || !model.current) return;
   if (model.annotations.length >= 10000) { toast('标注数量已达到 10,000 条上限'); return; }
   const record = createAnnotationRecord(model.pendingSelection, color);
-  if (!readingPanel.save('annotations', record.id, record)) return;
+  if (!await readingPanel.save('annotations', record.id, record)) return;
   hideSelectionToolbar();
   clearBrowserSelection();
   renderReadingDecorations();
   toast(`${annotationColorLabels[color]}高亮已保存`);
 }
-function showFolderDialog() { $('#folder-error').textContent = ''; $('#folder-dialog').showModal(); $('#folder-path').focus(); }
-$('#add-folder').addEventListener('click', showFolderDialog);
-$('#empty-add').addEventListener('click', showFolderDialog);
+let relinkingRoot = null;
+function showFolderDialog(root = null) {
+  relinkingRoot = root && typeof root.id === 'string' ? root : null;
+  $('#folder-error').textContent = '';
+  $('#folder-dialog-title').textContent = relinkingRoot ? '重新绑定文件夹路径' : '添加文档文件夹';
+  $('#folder-dialog-desc').textContent = relinkingRoot
+    ? '将原文档目录指向新的位置。匹配到的文档会保留原有身份、阅读进度与批注。'
+    : '直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。';
+  $('#folder-origin').hidden = !relinkingRoot;
+  $('#folder-origin').textContent = relinkingRoot ? `原路径：${relinkingRoot.path}` : '';
+  $('#folder-submit').textContent = relinkingRoot ? '重新绑定并读取' : '添加并读取';
+  $('#folder-path').value = '';
+  $('#folder-dialog').showModal();
+  $('#folder-path').focus();
+}
+$('#add-folder').addEventListener('click', () => showFolderDialog());
+$('#empty-add').addEventListener('click', () => showFolderDialog());
 $('#folder-form').addEventListener('submit', async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('[type=submit]');
+  const targetRoot = relinkingRoot;
   button.disabled = true;
-  button.textContent = '正在读取…';
+  button.textContent = targetRoot ? '正在重新绑定…' : '正在读取…';
   try {
     const folder = $('#folder-path').value.trim().replace(/^"|"$/g, '');
-    await api('roots', { path: folder });
-    $('#folder-dialog').close();
-    await refreshLibrary();
-    toast('文件夹已添加，文档会自动更新');
-    if (!model.current && model.files.length) await openDocument(model.files[0].id);
+    if (targetRoot) {
+      const res = await api('roots/relink', { id: targetRoot.id, path: folder });
+      $('#folder-dialog').close();
+      relinkingRoot = null;
+      await refreshLibrary();
+      toast(`已重绑目录「${res.root?.name || targetRoot.name}」，恢复关联 ${res.matched} / ${res.total} 篇文档`);
+    } else {
+      await api('roots', { path: folder });
+      $('#folder-dialog').close();
+      await refreshLibrary();
+      toast('文件夹已添加，文档会自动更新');
+      if (!model.current && model.files.length) await openDocument(model.files[0].id);
+    }
   } catch (error) { $('#folder-error').textContent = error.message; }
-  finally { button.disabled = false; button.textContent = '添加并读取'; }
+  finally {
+    button.disabled = false;
+    button.textContent = relinkingRoot ? '重新绑定并读取' : '添加并读取';
+  }
 });
 
 let visibilityPending = false;
@@ -997,6 +1034,56 @@ async function refreshCurrent() {
     if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
   }
 }
+const LEARNING_KEY_PATTERN = /^moye_(?:(annotations|clozes):(.+)|(favorites|recent))$/;
+function applyLearningPayload(payload, { force = false } = {}) {
+  if (!payload || !payload.data) return;
+  if (payload.revision) model.learningRevision = payload.revision;
+  store.hydrate(payload.data);
+  if (Array.isArray(payload.data.moye_favorites)) tools.favorites.hydrate(payload.data.moye_favorites);
+  if (Array.isArray(payload.data.moye_recent)) tools.hydrateRecent(payload.data.moye_recent);
+  if (model.current && (force || (!readingPanel.isEditing() && !model.review.active && !model.loading))) {
+    loadReadingRecords(model.current.id);
+    renderReadingDecorations();
+  }
+}
+async function migrateBrowserLearning(serverSnapshot) {
+  const existingData = serverSnapshot?.data || {};
+  const pending = {};
+  let skippedInvalid = false;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !LEARNING_KEY_PATTERN.test(key)) continue;
+      if (Object.prototype.hasOwnProperty.call(existingData, key)) continue;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key));
+        const match = LEARNING_KEY_PATTERN.exec(key);
+        const kind = match[1];
+        const rows = kind ? (Array.isArray(parsed) ? parsed : parsed?.[kind]) : parsed;
+        if (!Array.isArray(rows)) throw new Error();
+        pending[key] = parsed;
+      } catch {
+        skippedInvalid = true;
+      }
+    }
+  } catch {
+    return serverSnapshot;
+  }
+  if (skippedInvalid) {
+    setStorageWarning('legacy-learning', '检测到浏览器中存在无法识别的旧学习记录，已跳过迁移且保留原数据');
+  }
+  if (!Object.keys(pending).length) return serverSnapshot;
+  try {
+    const res = await api('learning/migrate', { data: pending });
+    if (res.migratedKeys?.length) {
+      toast(`已将浏览器中的 ${res.migratedKeys.length} 项学习记录迁移到服务端数据目录`);
+    }
+    return { ...serverSnapshot, data: res.data, revision: res.revision, counts: res.counts };
+  } catch (error) {
+    setStorageWarning('legacy-learning', `旧学习记录迁移未完成：${error.message}`);
+    return serverSnapshot;
+  }
+}
 async function poll() {
   try {
     if (!document.hidden) {
@@ -1007,6 +1094,10 @@ async function poll() {
       if (revision !== visibilityRevision) return;
       if (!data.unchanged) applyLibrary(data);
       libraryVersion = data.version || '';
+      if (data.learningRevision && data.learningRevision !== model.learningRevision) {
+        const learningData = await api('learning');
+        applyLearningPayload(learningData);
+      }
       await refreshCurrent();
     }
   }
@@ -1023,8 +1114,12 @@ async function boot() {
       roots: data.roots,
       hiddenFiles: data.hiddenFiles || [],
       canShutdown: Boolean(data.canShutdown),
+      learningRevision: data.learningRevision || '',
       preferences: data.preferences
     });
+    const initialLearning = await api('learning');
+    const syncedLearning = await migrateBrowserLearning(initialLearning);
+    applyLearningPayload(syncedLearning, { force: true });
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
     applyPreferences();
     renderLibrary();

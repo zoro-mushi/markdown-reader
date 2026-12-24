@@ -32,7 +32,7 @@ flowchart LR
 
 | 练习入口 | 试一试 |
 | --- | --- |
-| [文档库管理](./notes/library-management.md) | 悬停文件名，用键盘浏览文件树，添加临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径并在系统中定位 |
+| [文档库管理](./notes/library-management.md) | 悬停文件名，用键盘浏览文件树，添加或重绑临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径并在系统中定位 |
 | [同名文件](./scenarios/java/introduction.md) · [另一份笔记](./scenarios/python/introduction.md) | 搜索 introduction，靠路径区分 Java 和 Python 两篇笔记 |
 | [阅读外观](./notes/reading-appearance.md) | 切换明暗、强调色和字号，调整侧栏，检查窄屏抽屉与触屏操作 |
 | [文档统计](./notes/document-statistics.md) | 核对字数、阅读时间、代码行数、图片与标题数量 |
@@ -44,7 +44,7 @@ flowchart LR
 | [Mermaid 图集](./notes/mermaid-gallery.md) | 缩放、平移、展开，复制图片和源码，下载 SVG 或 PNG，查看错误提示 |
 | [阅读笔记](./notes/reading-notes.md#下次从这里继续) | 从相对链接直达章节，返回欢迎页查看[本地图片](#文档之间也能连起来) |
 | [标注与复习](./notes/annotations-and-cloze.md) | 高亮、批注、筛选与隐藏，挖空自测、重练错项、重新关联原文 |
-| [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，只读预览差异 |
+| [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，只读预览差异与重映射，测试合并导入与一键撤销 |
 | [自动更新与多窗口](./notes/live-update.md) | 修改副本并保存，检查进度保存提示、续读位置、新文件和两个窗口的收藏状态 |
 | [快捷操作](./notes/shortcuts.md) | 用键盘搜索文档、执行命令和关闭弹窗 |
 

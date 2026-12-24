@@ -28,16 +28,21 @@ export function initReadingPanel({
     node.onclick = click;
     return node;
   }
-  function save(kind, id, patch) {
+  let savingRecord = false;
+  async function save(kind, id, patch) {
     const records = model[kind];
     const index = records.findIndex(record => record.id === id);
     if (!model.current || model.loading) { toast('文档加载中，请稍后再试'); return false; }
+    if (savingRecord) { toast('正在保存上一条修改，请稍候'); return false; }
     if (index < 0 && records.length >= 10000) { toast('当前文档记录已达上限'); return false; }
+    savingRecord = true;
     try {
-      store.change(kind, model.current.id, id, patch);
+      await store.change(kind, model.current.id, id, patch);
     } catch (error) {
       toast(error instanceof DOMException ? '浏览器拒绝写入，未保存更改，请检查存储权限及剩余空间' : error.message);
       return false;
+    } finally {
+      savingRecord = false;
     }
     if (!patch) records.splice(index, 1);
     else if (index < 0) records.push(patch);
@@ -127,7 +132,7 @@ export function initReadingPanel({
       choice.setAttribute('aria-pressed', String(choice.dataset.annotationColor === color));
     }
   }
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     if (!editor || editor.docId !== model.current?.id) return;
     const { kind, record, anchor, input, form } = editor;
@@ -136,7 +141,7 @@ export function initReadingPanel({
     const patch = record ? { updatedAt: new Date().toISOString(), ...(note ? { note: text, color: form.dataset.color } : { hint: text }) }
       : note ? createAnnotationRecord(anchor, form.dataset.color, text) : createClozeRecord(anchor, text);
     const id = record?.id ?? patch.id;
-    if (!save(kind, id, patch)) return;
+    if (!await save(kind, id, patch)) return;
     finishEdit();
     category = filter.value = 'all';
     active = id;
@@ -168,7 +173,7 @@ export function initReadingPanel({
     const message = '原文\n' + record.quote + '\n\n新原文\n' + anchor.quote;
     if (!await confirmInApp(message, { title: '重新关联原文', confirmText: '确认关联' })) return;
     if (repair !== target || model.current !== doc) return;
-    if (!save(kind, record.id, { ...anchor, sourceFingerprint: doc.fingerprint || '' })) return;
+    if (!await save(kind, record.id, { ...anchor, sourceFingerprint: doc.fingerprint || '' })) return;
     cancelRepair();
     getSelection()?.removeAllRanges();
     renderReadingDecorations();
@@ -179,7 +184,7 @@ export function initReadingPanel({
     const doc = model.current;
     const label = kind === 'annotations' ? '标注' : '挖空';
     if (!await confirmInApp('删除后无法恢复这条' + label + '。', { title: '删除' + label, confirmText: '删除' })) return;
-    if (model.current !== doc || !save(kind, record.id, null)) return;
+    if (model.current !== doc || !await save(kind, record.id, null)) return;
     active = null;
     renderReadingDecorations();
     toast(label + '已删除');
@@ -209,8 +214,8 @@ export function initReadingPanel({
     } else if (!model.review.active) {
       if (note) {
         for (const [color, label] of [['yellow', '黄色'], ['green', '绿色'], ['red', '红色']]) {
-          const dot = button('', () => {
-            if (save(kind, record.id, { color, updatedAt: new Date().toISOString() })) renderReadingDecorations();
+          const dot = button('', async () => {
+            if (await save(kind, record.id, { color, updatedAt: new Date().toISOString() })) renderReadingDecorations();
           }, 'color-dot');
           dot.dataset.color = color;
           dot.title = label;
@@ -263,8 +268,8 @@ export function initReadingPanel({
         if (review.revealed.has(current.id)) {
           practice.append(element('p', 'review-answer', current.quote));
           for (const [grade, label] of Object.entries(labels)) {
-            practice.append(button(label, () => {
-              if (save('clozes', current.id, { grade, updatedAt: new Date().toISOString() })) advance();
+            practice.append(button(label, async () => {
+              if (await save('clozes', current.id, { grade, updatedAt: new Date().toISOString() })) advance();
             }, grade === 'remembered' ? 'primary' : ''));
           }
         } else practice.append(button('揭晓答案', () => reveal(current.id, true), 'primary'));
@@ -471,5 +476,5 @@ export function initReadingPanel({
     if (editor && !canLeave()) { event.preventDefault(); event.returnValue = true; }
   });
   layout('toc');
-  return { reset, refresh, save, edit, handleMark, close, canLeave };
+  return { reset, refresh, save, edit, handleMark, close, canLeave, isEditing: () => Boolean(editor || repair) };
 }
