@@ -1,3 +1,4 @@
+import { imageScale } from '../public/table-image.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFavorites } from '../public/favorites.js';
@@ -36,4 +37,11 @@ test('Reload keeps the nearest matching context or a valid neighboring index', (
   assert.equal(nearestMatch(matches, { context: 'a' }, 2), 3);
   assert.equal(nearestMatch(matches, { context: 'c' }, 1), 2);
   assert.equal(nearestMatch(matches, { context: 'gone' }, 9), 3);
+});
+
+test('Table rasterization limits pixel count and rejects oversized sheets', () => {
+  assert.equal(imageScale(400, 500), 2);
+  assert(imageScale(4000, 2500) ** 2 * 10000000 <= 12000000);
+  assert.throws(() => imageScale(8000, 8000), RangeError);
+  assert.throws(() => imageScale(8193, 40), RangeError);
 });

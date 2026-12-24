@@ -24,6 +24,7 @@
       <button id="recent-docs">最近阅读</button>
       <button id="saved-docs">我的收藏</button>
     </div>
+    <button id="commands">快捷操作 <kbd>Ctrl K</kbd></button>
     <div class="library-label">
       <div class="library-label-left">
         <span>我的文档</span>
@@ -134,6 +135,16 @@
     <label><input type="checkbox" data-visible="gap" checked> 显示挖空标记</label>
     <button id="toggle-marks">隐藏全部阅读标记</button>
   </div>
+  <dialog id="tab-dialog">
+    <div class="dialog-heading"><h2 id="tab-name">标签管理</h2><button class="close-dialog" aria-label="关闭">×</button></div>
+    <div id="tab-actions"></div>
+    <label><input type="checkbox" id="restore-tabs"> 启动时恢复标签列表（仅此浏览器）</label>
+  </dialog>
+  <dialog id="command-dialog" aria-label="快捷操作">
+    <div class="dialog-heading"><h2>快捷操作</h2><button class="close-dialog" aria-label="关闭">×</button></div>
+    <input type="search" id="command-query" placeholder="搜索文档或操作…" aria-label="搜索文档或操作">
+    <div id="command-list"></div>
+  </dialog>
   <dialog id="backup-dialog" aria-labelledby="backup-title">
     <div class="dialog-heading"><h2 id="backup-title">学习数据与备份</h2><button class="close-dialog" aria-label="关闭">×</button></div>
     <p>导出此浏览器已保存的批注、高亮、挖空、收藏与最近阅读。备份含原文和答案，请妥善保管。文档库身份与进度需另行备份 .reader-data。</p>
@@ -154,6 +165,7 @@
     <button id="reveal-file">在资源管理器中显示</button>
     <button id="copy-path">复制完整路径</button>
     <button id="copy-relative">复制相对路径</button>
+    <button id="menu-tabs">标签管理</button>
     <button id="menu-backup">学习数据与备份</button>
     <button id="menu-add">添加文件夹</button>
   </dialog>

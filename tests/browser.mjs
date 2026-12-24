@@ -71,6 +71,64 @@ try {
   await page.getByText('仅预览，未导入。', { exact: false }).waitFor();
   assert.deepEqual(JSON.parse(await stored(ann)), changed);
   await click('#backup-dialog .close-dialog');
+  await click('#close-panel');
+  await page.keyboard.press('Control+k');
+  await page.fill('#command-query', 'Other');
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'Second' }).waitFor();
+  await page.locator('.doc-tab').first().click({ button: 'middle' });
+  await page.waitForSelector('#doc-tabs', { state: 'hidden' });
+  await click('#doc-menu');
+  await click('#menu-tabs');
+  await page.check('#restore-tabs');
+  await page.getByRole('button', { name: '恢复误关标签' }).click();
+  await page.waitForSelector('.table-box');
+  await page.reload();
+  await page.waitForSelector('.doc-tab.current');
+  assert.equal(await page.locator('.doc-tab').count(), 2);
+  await click('.annotation-highlight');
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.fill('#annotation-note', 'Uncommitted');
+  await page.locator('.doc-tab.current').click({ button: 'middle' });
+  assert.equal(await page.locator('.doc-tab').count(), 2);
+  assert.equal(await page.inputValue('#annotation-note'), 'Uncommitted');
+  await click('#annotation-cancel');
+  await click('#close-panel');
+  await page.locator('.doc-tab').first().click({ button: 'right' });
+  await page.getByRole('button', { name: '关闭右侧标签' }).click();
+  await page.waitForSelector('#doc-tabs', { state: 'hidden' });
+  await click('#recent-docs');
+  await page.fill('#saved-query', 'Other');
+  assert.equal(await page.locator('.saved-row').count(), 1);
+  await click('#quick-dialog .close-dialog');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async write([item]) {
+        window.copied = {};
+        for (const type of item.types) {
+          const blob = await item.getType(type);
+          window.copied[type] = type === 'image/png' ? blob.size : await blob.text();
+        }
+      },
+      async writeText(value) { window.copied = value; }
+    } });
+  });
+  await click('.table-toggle');
+  await click('.table-options button:nth-child(4)');
+  await page.waitForFunction(() => window.copied?.['image/png'] > 100);
+  await click('.table-toggle');
+  await page.fill('.table-options input[aria-label^="行号"]', '2');
+  await page.getByRole('button', { name: '复制此行' }).click();
+  assert.equal(await page.evaluate(() => window.copied), 'item\t$x^2$');
+  await click('.table-toggle');
+  await page.getByRole('button', { name: '复制此列' }).click();
+  assert.equal(await page.evaluate(() => window.copied), 'Name\nitem');
+  await rm(path.join(folder, 'Other.md'));
+  await page.waitForFunction(() => !document.querySelector('.file-item[title$="Other.md"]'), null, { timeout: 18000 });
+  await click('#doc-menu');
+  await click('#menu-tabs');
+  await page.getByRole('button', { name: '恢复误关标签' }).click();
+  assert.equal(await page.innerText('#article h1'), 'Test');
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally {

@@ -1563,7 +1563,8 @@ async function boot() {
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
     applyPreferences();
     renderLibrary();
-    const id = new URLSearchParams(location.search).get('doc') || data.lastDocument;
+    const last = model.files.some(file => file.id === data.lastDocument) ? data.lastDocument : tools.firstTab();
+    const id = new URLSearchParams(location.search).get('doc') || last;
     if (id) await openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
     poll();
   } catch (error) { toast(`启动失败：${error.message}。请启动本地服务后刷新页面。`); }

@@ -1,3 +1,5 @@
+import { initTabs } from './document-tabs.js';
+import { initCommands } from './commands.js';
 import { initFavorites } from './favorites.js';
 const $ = selector => document.querySelector(selector);
 
@@ -6,18 +8,18 @@ export function initReaderTools({
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
 }) {
   const body = document.body;
-  const tabs = $('#doc-tabs');
   const dialog = $('#doc-dialog');
   const query = $('#file-query');
   const focus = $('#focus-mode');
   const picker = $('#pick-folder');
-  const ids = [];
+  const tabs = initTabs({ model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
+  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen });
   const icons = {
     'saved-docs': 'star', 'recent-docs': 'history', 'quick-reveal': 'folderOpen', 'quick-copy': 'copy',
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',
     'toc-toggle': 'outline', 'focus-mode': 'focus', 'doc-menu': 'more', locate: 'locate',
     'menu-locate': 'locate', 'reveal-file': 'folderOpen', 'copy-path': 'copy',
-    'copy-relative': 'copy', 'menu-add': 'plus', 'pick-folder': 'folderOpen'
+    'copy-relative': 'copy', 'menu-tabs': 'panel', 'menu-add': 'plus', 'pick-folder': 'folderOpen'
   };
   for (const [id, icon] of Object.entries(icons)) document.getElementById(id).prepend(svgIcon(icon));
   for (const [selector, icon] of Object.entries({
@@ -30,63 +32,9 @@ export function initReaderTools({
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
   const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
-  let recent = readIds('moye_recent');
-  function quickList(title, entries) {
-    const quick = $('#quick-dialog');
-    $('#saved-query').hidden = true;
-    const list = $('#quick-list');
-    $('#quick-dialog h2').textContent = title;
-    list.replaceChildren();
-    const files = new Map(model.files.map(file => [file.id, file]));
-    for (const id of entries) {
-      const file = files.get(id);
-      if (!file || model.hiddenFiles.includes(id)) continue;
-      const button = document.createElement('button');
-      const detail = document.createElement('small');
-      detail.textContent = file.path;
-      button.append(file.name, detail);
-      button.onclick = () => { quick.close(); openDocument(id); };
-      list.append(button);
-    }
-    if (!list.childElementCount) list.textContent = '暂无可显示的文档';
-    quick.showModal();
-  }
-  $('#recent-docs').onclick = () => quickList('最近阅读', recent);
+  $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => $('#copy-path').click();
-
-  function refreshTabs() {
-    const files = new Map(model.files.map(file => [file.id, file]));
-    for (let i = ids.length - 1; i >= 0; i--) if (!files.has(ids[i])) ids.splice(i, 1);
-    tabs.replaceChildren();
-    tabs.hidden = ids.length === 0 || (ids.length === 1 && ids[0] === model.current?.id);
-    if (tabs.hidden) return;
-    for (const id of ids) {
-      const file = files.get(id);
-      const item = document.createElement('div');
-      const tab = document.createElement('button');
-      const close = document.createElement('button');
-      item.className = 'doc-tab';
-      item.classList.toggle('current', id === model.current?.id);
-      tab.textContent = file.name;
-      tab.title = file.path;
-      tab.setAttribute('aria-current', String(id === model.current?.id));
-      tab.onclick = () => { if (model.current?.id !== id) openDocument(id); };
-      close.title = '关闭 ' + file.name;
-      close.setAttribute('aria-label', close.title);
-      close.append(svgIcon('close'));
-      close.onclick = () => {
-        if (model.current?.id === id && !document.dispatchEvent(new Event('reader-navigate', { cancelable: true }))) return;
-        const index = ids.indexOf(id);
-        ids.splice(index, 1);
-        if (id === model.current?.id) openDocument(ids[index] || ids[index - 1]);
-        else refreshTabs();
-      };
-      item.append(tab, close);
-      tabs.append(item);
-    }
-    tabs.querySelector('.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
 
   let headings = [];
   function headingAt(limit) {
@@ -105,11 +53,10 @@ export function initReaderTools({
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
     favorites.sync();
     if (doc && record) {
-      recent = [doc.id, ...recent.filter(id => id !== doc.id)].slice(0, 30);
+      const recent = [doc.id, ...readIds('moye_recent').filter(id => id !== doc.id)].slice(0, 30);
       saveBrowserPreference('moye_recent', JSON.stringify(recent));
     }
     if (doc) {
-      if (!ids.includes(doc.id)) ids.push(doc.id);
       const { words, codeBlocks, codeLines, images } = doc.stats;
       const duration = words ? '约 ' + Math.ceil(words / 350) + ' 分钟' : '无正文';
       $('#document-label').replaceChildren(svgIcon('file'), words.toLocaleString('zh-CN') + ' 字', svgIcon('clock'), duration);
@@ -122,7 +69,7 @@ export function initReaderTools({
       dialog.close();
       exitFocus();
     }
-    refreshTabs();
+    tabs.sync();
   }
 
   const fold = $('#fold-tools');
@@ -233,14 +180,13 @@ export function initReaderTools({
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || $('dialog[open]') || $('.diagram.is-expanded')) return;
     if (event.key === 'Escape' && $('#find-bar').hidden) exitFocus();
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    if (event.isComposing || event.target.closest('input,textarea,select,[contenteditable]')) return;
+    if (!event.shiftKey && !event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      if (openLibrary() === false) return;
-      query.select();
-      query.focus();
+      $('#commands').click();
     }
   });
-  query.placeholder = '搜索文档   Ctrl K';
+  query.placeholder = '搜索文件名或路径';
   let active;
   function progress(percent, heading) {
     if (!$('#focus-progress').hidden) {
@@ -260,5 +206,5 @@ export function initReaderTools({
       if (toc.clientHeight) active.scrollIntoView({ block: 'nearest' });
     }
   }
-  return { sync, favorites, refreshTabs, exitFocus, progress, headingAt };
+  return { sync, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

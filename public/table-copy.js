@@ -1,3 +1,4 @@
+import { tableImage } from './table-image.js';
 import { formulaMarkdown } from './formula-copy.js';
 
 export function markdownTable(rows, align) {
@@ -19,9 +20,14 @@ function cellText(cell) {
   return copy.textContent.replace(/[\r\n\t]+/g, ' ').trim();
 }
 
-async function copyTable(table, format) {
+async function copyTable(table, format, index) {
+  if (format === '行') return navigator.clipboard.writeText(Array.from(table.rows[index].cells, cellText).join('\t'));
+  if (format === '列') return navigator.clipboard.writeText(Array.from(table.rows, row => cellText(row.cells[index])).join('\n'));
   const rows = Array.from(table.rows, row => Array.from(row.cells, cellText));
   const align = Array.from(table.rows[0].cells, cell => cell.style.textAlign);
+  if (format === 'PNG') {
+    return navigator.clipboard.write([new ClipboardItem({ 'image/png': tableImage(rows, align) })]);
+  }
   if (format === 'Markdown') return navigator.clipboard.writeText(markdownTable(rows, align));
   const plain = rows.map(row => row.join('\t')).join('\n');
   if (format === 'TSV') return navigator.clipboard.writeText(plain);
@@ -82,18 +88,23 @@ export function initTableCopy(article, svgIcon, toast) {
         close = hide;
         menu.hidden = false;
         toggle.setAttribute('aria-expanded', 'true');
-        menu.classList.toggle('above', innerHeight - toggle.getBoundingClientRect().bottom < menu.offsetHeight + 12);
+        const { top, bottom } = toggle.getBoundingClientRect();
+        const bounds = article.closest('#reading-pane').getBoundingClientRect();
+        const below = bounds.bottom - bottom;
+        const above = top - bounds.top;
+        menu.classList.toggle('above', above > below);
+        menu.style.maxHeight = Math.max(90, Math.max(above, below) - 12) + 'px';
       };
       bar.onfocusout = e => { if (!menu.hidden && !bar.contains(e.relatedTarget)) hide(); };
-      const copy = async format => {
+      const copy = async (format, index) => {
         if (!menu.hidden) hide(true);
         try {
-          await copyTable(table, format);
-          toast('已复制' + format);
-        } catch { toast('复制失败，请允许剪贴板写入，或手动选择表格复制'); }
+          await copyTable(table, format, index);
+          toast('已复制' + (index === undefined ? format : '第 ' + (index + 1) + ' ' + format));
+        } catch (error) { toast(error instanceof RangeError ? error.message : '复制失败，请允许剪贴板写入，或手动选择表格复制'); }
       };
       primary.onclick = () => copy('表格');
-      for (const [label, detail] of [['表格', '保留格式，适合 Word、Excel'], ['Markdown', '保留表格语法和对齐方式'], ['TSV', '用制表符分隔各列']]) {
+      for (const [label, detail] of [['表格', '保留格式，适合 Word、Excel'], ['Markdown', '保留表格语法和对齐方式'], ['TSV', '用制表符分隔各列'], ['PNG', '白底整表图片，公式显示源码']]) {
         const button = document.createElement('button');
         const hint = document.createElement('small');
         hint.textContent = detail;
@@ -101,6 +112,25 @@ export function initTableCopy(article, svgIcon, toast) {
         button.onclick = () => copy(label);
         menu.append(button);
       }
+      for (const [unit, max] of [['行', table.rows.length], ['列', table.rows[0].cells.length]]) {
+        const group = document.createElement('div');
+        const number = document.createElement('input');
+        number.type = 'number';
+        number.min = number.value = 1;
+        number.max = max;
+        number.required = true;
+        number.setAttribute('aria-label', unit + '号（含表头）');
+        const button = document.createElement('button');
+        button.textContent = '复制此' + unit;
+        button.onclick = () => {
+          if (number.reportValidity()) copy(unit, number.valueAsNumber - 1);
+        };
+        group.append(number, button);
+        menu.append(group);
+      }
+      const note = document.createElement('small');
+      note.textContent = '行列从 1 开始，首行为表头';
+      menu.append(note);
     }
   };
 }

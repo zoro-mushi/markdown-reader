@@ -13,7 +13,7 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
   const query = $('#saved-query');
   const toolbar = $('#toolbar-star');
   let saved = new Set();
-  let menu;
+  let menu, recent;
   function paint(button, id, withText = false) {
     const selected = saved.has(id);
     const label = selected ? '取消收藏' : '收藏文档';
@@ -115,7 +115,7 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     const files = new Map(model.files.map(file => [file.id, file]));
     const term = query.value.trim().toLowerCase();
     let count = 0;
-    for (const id of saved) {
+    for (const id of recent || saved) {
       const file = files.get(id);
       if (!file || model.hiddenFiles.includes(id)) continue;
       count++;
@@ -138,13 +138,15 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
       row.append(svgIcon('file'), open, star(id), more);
       list.append(row);
     }
-    $('#quick-dialog h2').textContent = '我的收藏 · ' + count;
-    if (!list.childElementCount) list.textContent = term ? '没有匹配的文档' : '暂无收藏';
+    $('#quick-dialog h2').textContent = (recent ? '最近阅读 · ' : '我的收藏 · ') + count;
+    if (!list.childElementCount) list.textContent = term ? '没有匹配的文档' : '暂无可显示的文档';
     list.scrollTop = scroll;
     if (active >= 0) (list.children[active]?.querySelector('.saved-star') || query).focus({ preventScroll: true });
   }
   query.oninput = () => { list.scrollTop = 0; draw(); };
-  $('#saved-docs').onclick = () => {
+  function show(entries) {
+    recent = entries;
+    query.setAttribute('aria-label', recent ? '搜索最近阅读' : '搜索收藏');
     query.hidden = false;
     query.value = '';
     dialog.showModal();
@@ -152,6 +154,7 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     list.scrollTop = 0;
     query.focus();
   };
+  $('#saved-docs').onclick = () => show(null);
   dialog.addEventListener('close', () => { hideMenu(); query.hidden = true; });
   dialog.addEventListener('click', event => {
     if (menu && !menu.parentElement.contains(event.target)) hideMenu();
@@ -167,5 +170,5 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     if (event.key === key || event.key === null) reload();
   });
   reload();
-  return { sync, star };
+  return { sync, star, showRecent: show };
 }
