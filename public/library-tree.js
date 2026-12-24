@@ -95,6 +95,44 @@ export function initTree({
     if (changed) saveCollapsedFolders();
   }
 
+  const list = $('#file-list');
+  const rowSelector = '.folder-row,.file-item';
+  const visibleRows = () => [...list.querySelectorAll(rowSelector)].filter(row => !row.closest('[hidden]'));
+  list.addEventListener('keydown', event => {
+    const row = event.target;
+    if (!row.matches(rowSelector) || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const folder = row.matches('.folder-row');
+    const expanded = row.getAttribute('aria-expanded') === 'true';
+    const filtering = !!$('#file-query').value.trim();
+    const parent = row.parentElement.closest('.tree-children')?.previousElementSibling;
+    let target;
+    switch (event.key) {
+      case 'Enter':
+      case ' ':
+        if (!folder || !filtering) row.click();
+        break;
+      case 'ArrowLeft':
+        if (expanded && !filtering) row.click();
+        else target = parent;
+        break;
+      case 'ArrowRight':
+        if (!folder) return;
+        if (!expanded) row.click();
+        else target = row.nextElementSibling?.querySelector(rowSelector);
+        break;
+      case 'Home': case 'End': case 'ArrowUp': case 'ArrowDown': {
+        const rows = visibleRows();
+        const index = rows.indexOf(row);
+        target = event.key === 'Home' ? rows[0] : event.key === 'End' ? rows.at(-1)
+          : rows[index + (event.key === 'ArrowUp' ? -1 : 1)];
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    target?.focus();
+  });
+
   function renderLibrary() {
     const query = $('#file-query').value.trim().toLocaleLowerCase();
     const hidden = new Set(model.hiddenFiles);
@@ -123,7 +161,8 @@ export function initTree({
     $('#sort-label').textContent = sortLabels[model.sortOrder] || '排序';
     $('#sort-button').title = '排序 · ' + $('#sort-label').textContent;
 
-    const list = $('#file-list');
+    const focused = list.contains(document.activeElement) ? document.activeElement.closest(rowSelector) : null;
+    const focusKey = focused?.dataset.key;
     list.replaceChildren();
 
     const rootModified = new Map();
@@ -169,6 +208,8 @@ export function initTree({
       const rootRow = element('div', 'folder-row');
       rootRow.style.setProperty('--depth', '0');
       rootRow.title = root.path;
+      rootRow.tabIndex = 0;
+      rootRow.dataset.key = rootKey;
       rootRow.setAttribute('aria-expanded', String(!isRootCollapsed));
 
       const toggleIcon = element('span', 'folder-toggle-icon');
@@ -211,6 +252,8 @@ export function initTree({
           const subRow = element('div', 'folder-row');
           subRow.style.setProperty('--depth', String(depth));
           subRow.title = sub.fullPath;
+          subRow.tabIndex = 0;
+          subRow.dataset.key = subKey;
           subRow.setAttribute('aria-expanded', String(!isSubCollapsed));
 
           const subToggle = element('span', 'folder-toggle-icon');
@@ -248,9 +291,7 @@ export function initTree({
           fileItem.setAttribute('aria-current', String(file.id === model.current?.id));
           fileItem.title = file.path;
           fileItem.tabIndex = 0;
-          fileItem.addEventListener('keydown', event => {
-            if (event.target === fileItem && event.key === 'Enter') openDocument(file.id);
-          });
+          fileItem.dataset.key = file.id;
 
           const icon = element('span', 'file-icon');
           icon.append(svgIcon('file'));
@@ -285,6 +326,11 @@ export function initTree({
       list.append(rootContainer);
     }
 
+    if (focusKey) {
+      const rows = visibleRows();
+      const next = rows.find(row => row.dataset.key === focusKey) || rows.find(row => row.matches('[aria-current=true]')) || rows[0];
+      next?.focus({ preventScroll: true });
+    }
     if (!model.roots.length) list.append(element('p', 'library-empty', '添加文件夹，让分散的手册在这里相遇。'));
     else if (query && !visible.length) list.append(element('p', 'library-empty', '没有匹配的文件。'));
   }

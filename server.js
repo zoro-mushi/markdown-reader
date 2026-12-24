@@ -44,7 +44,7 @@ export async function createReader({ dataDir = path.join(base, '.reader-data') }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
         else if (url.pathname === '/api/roots') await library.addRoot(body.path);
         else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
-        else if (url.pathname === '/api/hidden') await library.updateHidden(body.hidden);
+        else if (url.pathname === '/api/hidden') return send(res, 200, { ok: true, hiddenFiles: await library.updateHidden(body.hidden, body.change) });
         else if (url.pathname === '/api/preferences') await library.preferences(body);
         else if (url.pathname === '/api/progress') await library.progress(body);
         else return send(res, 404, { error: '接口不存在' });

@@ -228,3 +228,27 @@ test('Identical progress avoids disk writes but switching documents updates the 
   assert.equal(library.state.lastDocument, a.id);
   assert.notEqual(library.writeQueue, previous);
 });
+
+test('Visibility changes merge across pages and stay private until committed', async t => {
+  const { notes, dataDir } = await fixture(t);
+  const library = await new Library(dataDir).init();
+  await library.addRoot(notes);
+  const [a, b] = library.files.keys();
+  await Promise.all([a, b].map(id => library.updateHidden([id], { id, hide: true })));
+  assert.deepEqual(library.snapshot().hiddenFiles, [a, b]);
+  await library.updateHidden([], { id: a, hide: false });
+  assert.deepEqual(library.snapshot().hiddenFiles, [b]);
+  const version = library.version;
+  const state = library.statePath;
+  library.statePath = path.join(state, 'unwritable');
+  await assert.rejects(library.updateHidden([]));
+  library.statePath = state;
+  assert.equal(library.version, version);
+  assert.deepEqual(library.snapshot().hiddenFiles, [b]);
+  await library.progress({ id: b, anchor: '', offset: 0, ratio: 0 });
+  await library.progress({ id: a, anchor: '', offset: 0, ratio: 0.5, background: true });
+  const restored = await new Library(dataDir).init();
+  assert.deepEqual(restored.state.hiddenFiles, [b]);
+  assert.equal(restored.state.progress[a].ratio, 0.5);
+  assert.equal(restored.state.lastDocument, b);
+});

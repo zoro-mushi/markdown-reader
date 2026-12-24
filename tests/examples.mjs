@@ -71,6 +71,7 @@ try {
   await page.waitForSelector('#doc-tabs .current');
   await page.waitForSelector('#article .code-block');
   await click('.copy-code');
+  await page.waitForSelector('.copy-code[data-copy-state=done]');
   assert.match(await page.evaluate(() => window.clip), /ThreadPoolExecutor/);
   await open('notes/reading-notes.md');
   await page.locator('#article p').first().evaluate(node => {
@@ -142,15 +143,19 @@ try {
   await page.evaluate(() => { navigator.clipboard.write = async () => { throw new Error('denied'); }; });
   await first.locator('[data-diagram-action=copy-png]').click();
   await page.getByText(/图片复制失败/).waitFor();
+  assert.equal(await first.locator('[data-diagram-action=copy-png]').getAttribute('data-copy-state'), null);
   await page.setViewportSize({ width: 1350, height: 850 });
   await open('notes/table-playground.md');
   assert.equal(await page.locator('.table-box').count(), 4);
   await click('.table-toggle');
   await click('.table-options button:nth-child(2)');
+  await page.waitForSelector('.table-default[data-copy-state=done]');
+  assert.match(await page.locator('.table-default').first().innerText(), /Markdown/);
   assert.match(await page.evaluate(() => window.clip), /合计 \|  \| 7 \| 30.00/);
   await open('notes/code-and-math.md');
   await page.locator('#article eq').first().press('Enter');
   await click('#formula-copy [data-format=latex]');
+  await page.waitForSelector('#formula-copy [data-copy-state=done]', { state: 'attached' });
   assert.match(await page.evaluate(() => window.clip), /mc\^2/);
   await open('notes/search-and-navigation.md');
   await click('#find-button');
@@ -159,9 +164,67 @@ try {
   await open('notes/document-statistics.md');
   await click('#document-label');
   assert.match(await page.innerText('#doc-stats'), /334 字 · 约 1 分钟 · 1 个代码块 · 2 行代码 · 1 张图片 · 4 个标题/);
+  await open('scenarios/long-document.md');
+  await page.locator('#reading-pane').evaluate(el => { el.scrollTop = 420; });
+  const top = () => page.locator('#reading-pane').evaluate(el => el.scrollTop);
+  const start = await top();
+  await page.locator('#toc a').filter({ hasText: '一张重复的单据' }).click();
+  assert(await top() > start);
+  const chapter = page.url();
+  await page.goBack();
+  await page.waitForFunction(y => Math.abs(document.querySelector('#reading-pane').scrollTop - y) < 3, start);
+  await page.goForward();
+  await page.waitForURL(chapter);
+  assert(await top() > start);
+  const focus = page.locator('#focus-mode');
+  for (const width of [1440, 1024, 700, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const x = (await focus.boundingBox()).x;
+    await focus.click();
+    assert.equal((await focus.boundingBox()).x, x);
+    await click('#fold-tools');
+    assert.equal((await focus.boundingBox()).x, x);
+    await focus.click();
+    assert.equal(await focus.getAttribute('aria-pressed'), 'false');
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize({ width: 1350, height: 850 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const jump = page.locator('#reading-jump');
+  for (const focused of [false, true]) {
+    if (focused) await focus.click();
+    await page.locator('#reading-pane').evaluate(el => { el.scrollTop = 2350; });
+    await jump.click();
+    assert.equal(await top(), 0);
+    assert.equal(await jump.innerText(), '返回原处');
+    await jump.click();
+    assert(Math.abs(await top() - 2350) < 2);
+    if (focused) await page.keyboard.press('Escape');
+  }
+  async function command(term) {
+    await page.keyboard.press('Control+k');
+    await page.fill('#command-query', term);
+    await page.keyboard.press('Enter');
+  }
+  const beforeEnd = await top();
+  await command('跳转至文末');
+  assert(await top() > beforeEnd);
+  await command('返回原处');
+  assert(Math.abs(await top() - beforeEnd) < 2);
+  await command('返回顶部');
+  assert.equal(await focus.getAttribute('aria-pressed'), 'false');
+  await page.locator('.file-item[title$="library-management.md"]').click();
+  await page.waitForSelector('#article h1:text("从一棵文档树找到源文件")');
+  assert(await jump.isHidden());
   await open('notes/library-management.md');
   const hide = '[aria-label="隐藏文档 shortcuts.md"]';
-  await page.locator(hide).locator('..').hover();
+  const row = page.locator(hide).locator('..');
+  await page.mouse.move(600, 100);
+  const textWidth = () => row.locator('strong').evaluate(node => node.clientWidth);
+  const initialWidth = await textWidth();
+  await row.hover();
+  assert.equal(await textWidth(), initialWidth);
+  assert.equal(await row.locator('strong').evaluate(node => getComputedStyle(node).cursor), 'pointer');
   await click(hide);
   await page.waitForSelector(hide, { state: 'detached' });
   await click('#hidden-toggle');

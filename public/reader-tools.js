@@ -1,3 +1,4 @@
+import { copyFeedback } from './copy-feedback.js';
 import { initTabs } from './document-tabs.js';
 import { initCommands } from './commands.js';
 import { initFavorites } from './favorites.js';
@@ -5,7 +6,7 @@ const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump
 }) {
   const body = document.body;
   const dialog = $('#doc-dialog');
@@ -13,7 +14,7 @@ export function initReaderTools({
   const focus = $('#focus-mode');
   const picker = $('#pick-folder');
   const tabs = initTabs({ model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
-  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen });
+  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump });
   const icons = {
     'saved-docs': 'star', 'recent-docs': 'history', 'quick-reveal': 'folderOpen', 'quick-copy': 'copy',
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',
@@ -34,7 +35,8 @@ export function initReaderTools({
   const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
   $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
-  $('#quick-copy').onclick = () => $('#copy-path').click();
+  $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
+    () => navigator.clipboard.writeText(model.current.path), toast, '复制失败，请打开文档信息手动复制路径');
 
   let headings = [];
   function headingAt(limit) {
@@ -84,8 +86,6 @@ export function initReaderTools({
     restorePosition(position);
     updateProgress();
   };
-  $('#exit-focus').prepend(svgIcon('exit'));
-  $('#exit-focus').onclick = exitFocus;
   $('#focus-settings').append(svgIcon('sliders'));
   $('#focus-settings').onclick = () => $('#appearance-dialog').showModal();
   $('#focus-marks').append(svgIcon('eye'));
@@ -100,7 +100,7 @@ export function initReaderTools({
     foldTools(false);
     body.classList.remove('show-marks');
     $('#focus-marks').setAttribute('aria-pressed', 'false');
-    (on ? $('#exit-focus') : focus).focus({ preventScroll: true });
+    focus.focus({ preventScroll: true });
     focus.setAttribute('aria-pressed', String(on));
     focus.title = on ? '退出专注阅读（Esc）' : '专注阅读';
     focus.setAttribute('aria-label', focus.title);
@@ -157,13 +157,8 @@ export function initReaderTools({
     } catch (error) { toast(error.message); }
   };
   for (const [selector, key] of [['#copy-path', 'path'], ['#copy-relative', 'relativePath']]) {
-    $(selector).onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(model.current[key]);
-        dialog.close();
-        toast('已复制路径');
-      } catch { toast('复制失败，请选中上方路径手动复制'); }
-    };
+    $(selector).onclick = () => copyFeedback($(selector), key === 'path' ? '完整路径' : '相对路径',
+      () => navigator.clipboard.writeText(model.current[key]), toast, '复制失败，请选中上方路径手动复制');
   }
 
   picker.onclick = async () => {

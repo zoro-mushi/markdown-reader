@@ -1,3 +1,4 @@
+import { copyFeedback } from './copy-feedback.js';
 const $ = selector => document.querySelector(selector);
 const key = 'moye_favorites';
 
@@ -92,15 +93,18 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     const actions = [
       ['locate', '定位文档', () => { dialog.close(); locate(file); }],
       ['folderOpen', '打开所在文件夹', () => api('system/reveal-document', { id: file.id })],
-      ['copy', '复制路径', async () => { await navigator.clipboard.writeText(file.path); toast('已复制路径'); }]
+      ['copy', '复制路径', item => copyFeedback(item, '路径',
+        () => navigator.clipboard.writeText(file.path), toast, '复制失败，请允许剪贴板写入后重试')]
     ];
     for (const [icon, label, action] of actions) {
       const item = document.createElement('button');
       item.append(svgIcon(icon), label);
       item.onclick = async () => {
-        hideMenu();
-        button.focus({ preventScroll: true });
-        try { await action(); } catch (error) { toast(error.message); }
+        if (icon !== 'copy') {
+          hideMenu();
+          button.focus({ preventScroll: true });
+        }
+        try { await action(item); } catch (error) { toast(error.message); }
       };
       menu.append(item);
     }

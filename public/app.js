@@ -1,3 +1,5 @@
+import { copyFeedback, resetCopyFeedback } from './copy-feedback.js';
+import { initReadingJump } from './reading-jump.js';
 import { initTree } from './library-tree.js';
 import { initDiagrams } from './diagrams.js';
 import { initBackup } from './learning-backup.js';
@@ -135,6 +137,7 @@ const iconPaths = {
   gap: ['M3 8V4h4m4 0h2m4 0h4v4m0 4v1m0 4v3h-4m-4 0h-2m-4 0H3v-3m0-4v-1M8 12h8'],
   search: ['M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6'],
   outline: ['M3 4v11q0 3 3 3h2M3 10h5M9 4h12M12 10h9M12 18h9'],
+  up: ['M12 20V4m-7 7 7-7 7 7'],
   focus: ['M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5'],
   exit: ['M8 4v5H3m13-5v5h5M8 20v-5H3m13 5v-5h5'],
   more: ['M5 12h.1m6.9 0h.1m6.9 0h.1'],
@@ -175,7 +178,9 @@ const { renderLibrary, ensureDocumentVisible } = initTree({
   treeStar: id => tools.favorites.star(id, true)
 });
 const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
+const jump = initReadingJump({ model, pane, capturePosition, restorePosition, svgIcon });
 const tools = initReaderTools({
+  jump,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress
 });
@@ -476,6 +481,7 @@ function applyReadingRecord(record, type, occupiedByBlock) {
 }
 function renderReadingDecorations() {
   if (!model.current) { updateReadingCounts(); return; }
+  jump.update();
   const searchWasOpen = !$('#find-bar').hidden;
   const previous = searchWasOpen ? currentMatch() : null;
   if (searchWasOpen) clearMatches();
@@ -483,6 +489,11 @@ function renderReadingDecorations() {
   const occupiedByBlock = new Map();
   model.annotations.forEach(record => applyReadingRecord(record, 'annotation', occupiedByBlock));
   model.clozes.forEach(record => applyReadingRecord(record, 'cloze', occupiedByBlock));
+  for (const button of article.querySelectorAll('.copy-code')) {
+    resetCopyFeedback(button);
+    const hidden = button.closest('.code-block').querySelector('.cloze-gap');
+    button.textContent = hidden ? '复制原码（含答案）' : '复制';
+  }
   updateReadingCounts();
   readingPanel.refresh();
   if (searchWasOpen && !model.loading) searchDocument(previous);
@@ -558,35 +569,43 @@ $('#folder-form').addEventListener('submit', async event => {
   finally { button.disabled = false; button.textContent = '添加并读取'; }
 });
 
-async function hideDocument(id) {
-  const file = model.files.find(f => f.id === id);
-  if (!file) return;
-  if (!model.hiddenFiles.includes(id)) {
-    model.hiddenFiles.push(id);
-  }
-  await api('hidden', { hidden: model.hiddenFiles }).catch(() => {});
-  renderLibrary();
-  toast(`已隐藏《${file.name.replace(/\.(md|mdown|markdown)$/i, '')}》（原文件未删除）`, {
-    text: '撤销',
-    onClick: () => unhideDocument(id)
-  });
+let visibilityPending = false;
+let visibilityRevision = 0;
+async function setHidden(id, hide) {
+  if (visibilityPending) return toast('正在保存文档列表，请稍后再试');
+  const file = model.files.find(item => item.id === id);
+  if (id && !file) return;
+  const hidden = new Set(model.hiddenFiles);
+  if (!id) hidden.clear();
+  else if (hide) hidden.add(id);
+  else hidden.delete(id);
+  visibilityPending = true;
+  try {
+    const result = await api('hidden', { hidden: [...hidden], change: id ? { id, hide } : undefined });
+    visibilityRevision++;
+    model.hiddenFiles = result.hiddenFiles ?? [...hidden];
+    model.libraryKey = '';
+    renderLibrary();
+    tools.refreshTabs();
+    tools.favorites.sync();
+    if ($('#hidden-dialog').open) {
+      if (!id) $('#hidden-dialog').close();
+      else renderHiddenDialog();
+    }
+    if (hide) {
+      toast(`已隐藏《${file.name.replace(/\.(md|mdown|markdown)$/i, '')}》（原文件未删除）`, {
+        text: '撤销', onClick: () => unhideDocument(id)
+      });
+    } else toast(id ? '已恢复展示文档' : '已恢复所有隐藏文档');
+  } catch (error) {
+    toast(`${hide ? '隐藏' : '恢复'}未确认：${error.message}`, {
+      text: '重试', onClick: () => setHidden(id, hide)
+    });
+  } finally { visibilityPending = false; }
 }
-
-async function unhideDocument(id) {
-  model.hiddenFiles = model.hiddenFiles.filter(h => h !== id);
-  await api('hidden', { hidden: model.hiddenFiles }).catch(() => {});
-  renderLibrary();
-  renderHiddenDialog();
-  toast('已恢复展示文档');
-}
-
-async function restoreAllHidden() {
-  model.hiddenFiles = [];
-  await api('hidden', { hidden: [] }).catch(() => {});
-  renderLibrary();
-  $('#hidden-dialog').close();
-  toast('已恢复所有隐藏文档');
-}
+function hideDocument(id) { return setHidden(id, true); }
+function unhideDocument(id) { return setHidden(id, false); }
+function restoreAllHidden() { return setHidden(null, false); }
 
 function renderHiddenDialog() {
   const list = $('#hidden-list');
@@ -620,6 +639,7 @@ async function removeRootFolder(root) {
     toast(`已从阅读器移除文件夹“${root.name}”`);
     if (model.current && model.current.rootId === root.id) {
       model.current = null;
+      jump.update();
       tools.sync();
       model.annotations = [];
       model.clozes = [];
@@ -642,12 +662,36 @@ $('#hidden-toggle').addEventListener('click', () => {
 });
 $('#restore-all-hidden').addEventListener('click', restoreAllHidden);
 
-async function persistPosition(position = capturePosition()) {
-  if (!position || restoring) return;
+const unsaved = new Map();
+const saving = new Map();
+let disconnected = false;
+function connectionStatus() {
+  const el = $('#connection');
+  el.textContent = disconnected
+    ? (unsaved.size ? '连接中断 · 进度未保存' : '连接已断开，正在重试…')
+    : unsaved.size ? '阅读进度未保存 · 自动重试' : '本地文件 · 自动更新';
+  el.title = [...unsaved.values()].map(entry => entry.message).join('；');
+}
+function writePosition(position) {
   const { id, anchor, quote, offset, ratio } = position;
-  tabPositions.set(id, position);
-  try { await api('progress', { id, anchor, quote, offset, ratio }); }
-  catch (error) { $('#connection').textContent = `阅读进度未保存：${error.message}`; }
+  const send = async () => {
+    if (tabPositions.get(id) !== position) return;
+    try {
+      await api('progress', { id, anchor, quote, offset, ratio, background: id !== model.current?.id });
+      unsaved.delete(id);
+    } catch (error) {
+      unsaved.set(id, { position, message: error.message });
+    }
+    connectionStatus();
+  };
+  const job = saving.has(id) ? saving.get(id).then(send) : send();
+  saving.set(id, job);
+  return job.finally(() => { if (saving.get(id) === job) saving.delete(id); });
+}
+function persistPosition(position = capturePosition()) {
+  if (!position || restoring) return;
+  tabPositions.set(position.id, position);
+  return writePosition(position);
 }
 function updateProgress() {
   const ratio = pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight);
@@ -657,6 +701,7 @@ function updateProgress() {
   const top = pane.getBoundingClientRect().top;
   const heading = tools.headingAt(top + 120);
   tools.progress(percent, heading);
+  jump.update();
 }
 pane.addEventListener('scroll', () => {
   updateProgress();
@@ -667,13 +712,14 @@ pane.addEventListener('scroll', () => {
 window.addEventListener('pagehide', () => { clearTimeout(progressTimer); persistPosition(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistPosition(); });
 
-function goToAnchor(anchor) {
+function goToAnchor(anchor, record = false) {
   if (!readingPanel.canLeave()) return;
   if (innerWidth <= 950 && document.body.classList.contains('toc-mobile')) readingPanel.close();
   let decoded;
   try { decoded = decodeURIComponent(anchor); } catch { decoded = anchor; }
   const target = document.getElementById(`md-${decoded}`) || document.getElementById(decoded);
   if (!target || !article.contains(target)) { toast('文档中没有找到该章节'); return; }
+  if (record) rememberDocument(model.current.id, anchor);
   pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
   updateProgress();
 }
@@ -684,7 +730,7 @@ function renderToc(headings) {
     link.href = `#${encodeURIComponent(heading.id)}`;
     link.dataset.level = heading.level;
     link.dataset.anchor = heading.id;
-    link.addEventListener('click', event => { event.preventDefault(); goToAnchor(heading.id); });
+    link.addEventListener('click', event => { event.preventDefault(); goToAnchor(heading.id, true); });
     $('#toc').append(link);
   }
   if (!headings.length) $('#toc').append(element('p', 'library-empty', '本篇没有章节标题'));
@@ -696,7 +742,27 @@ async function refreshDiagramTheme() {
   if (position && !restoring) restorePosition(position);
 }
 const prepareTables = initTableCopy(article, svgIcon, toast);
+let historyIndex = history.state?.readerIndex ?? 0;
+function rememberDocument(id, hash = '', replace = false) {
+  const url = new URL(location.href);
+  url.searchParams.set('doc', id);
+  url.hash = hash;
+  if (!replace && url.href === location.href) return;
+  if (!replace) {
+    if (history.state?.id === model.current?.id && model.current?.id === id && hash) {
+      history.replaceState({ ...history.state, position: capturePosition() }, '', location.href);
+    }
+    historyIndex++;
+  }
+  history[replace ? 'replaceState' : 'pushState']({ readerIndex: historyIndex, id }, '', url);
+}
 async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
+  if (!refresh && !model.loading && model.current?.id === id) {
+    if (fromHistory && history.state?.position) restorePosition(history.state.position);
+    else if (hash) goToAnchor(hash, !fromHistory);
+    document.body.classList.remove('library-mobile');
+    return;
+  }
   if (!readingPanel.canLeave()) return;
   const sequence = ++model.loadSequence;
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
@@ -711,6 +777,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     if (sequence !== model.loadSequence) return;
     restoring = true;
     model.current = data;
+    jump.update();
     loadReadingRecords(data.id);
     $('#empty-state').hidden = true;
     $('#document-view').hidden = false;
@@ -729,14 +796,16 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     ensureDocumentVisible(id);
     renderLibrary();
     document.body.classList.remove('library-mobile');
-    if (!refresh && !fromHistory) history.pushState(null, '', `/?doc=${encodeURIComponent(id)}${hash ? `#${hash}` : ''}`);
+    if (!refresh && !fromHistory) rememberDocument(id, hash);
     restorePosition(position || data.progress);
     await renderDiagrams(sequence);
     if (sequence !== model.loadSequence) return;
     renderReadingDecorations();
     await Promise.all([...article.querySelectorAll('img')].filter(img => !img.loading || img.loading !== 'lazy').map(img => img.decode().catch(() => {})));
     if (sequence !== model.loadSequence) return;
-    if (hash) goToAnchor(hash); else restorePosition(position || data.progress);
+    if (fromHistory && history.state?.position?.id === id) restorePosition(history.state.position);
+    else if (hash) goToAnchor(hash);
+    else restorePosition(position || data.progress);
     restoring = false;
     updateProgress();
     if (!$('#find-bar').hidden) searchDocument(previous);
@@ -745,6 +814,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
   } catch (error) {
     if (sequence !== model.loadSequence) return;
     model.current = null;
+    jump.update();
     tools.sync();
     model.annotations = [];
     model.clozes = [];
@@ -766,8 +836,8 @@ article.addEventListener('click', async event => {
     // 复制时还原挖空内容，保证剪贴板里是原始代码
     const code = copy.closest('.code-block').querySelector('code').cloneNode(true);
     for (const item of code.querySelectorAll('.cloze-gap')) item.replaceWith(document.createTextNode(item.dataset.answer || ''));
-    try { await navigator.clipboard.writeText(code.textContent); toast('代码已复制'); }
-    catch { toast('复制失败，请选中代码后手动复制'); }
+    await copyFeedback(copy, '代码', () => navigator.clipboard.writeText(code.textContent), toast,
+      '复制失败，请选中代码后手动复制');
     return;
   }
   if (readingPanel.handleMark(event)) return;
@@ -778,10 +848,21 @@ article.addEventListener('click', async event => {
     event.preventDefault();
     await openDocument(url.searchParams.get('doc'), { hash: url.hash.slice(1) });
   } else if (url.origin === location.origin && link.getAttribute('href')?.startsWith('#')) {
-    event.preventDefault(); goToAnchor(url.hash.slice(1));
+    event.preventDefault(); goToAnchor(url.hash.slice(1), true);
   }
 });
-window.addEventListener('popstate', () => { const params = new URLSearchParams(location.search); const id = params.get('doc'); if (id) openDocument(id, { hash: location.hash.slice(1), fromHistory: true }); });
+window.addEventListener('popstate', event => {
+  const id = new URLSearchParams(location.search).get('doc') || event.state?.id;
+  if (!id) return;
+  const next = event.state?.readerIndex;
+  if (next !== historyIndex && !readingPanel.canLeave()) {
+    if (Number.isInteger(next) && next !== historyIndex) history.go(historyIndex - next);
+    else if (model.current) rememberDocument(model.current.id, '', true);
+    return;
+  }
+  if (Number.isInteger(next)) historyIndex = next;
+  openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
+});
 
 function clearMatches() {
   for (const mark of article.querySelectorAll('mark[data-search]')) mark.replaceWith(document.createTextNode(mark.textContent));
@@ -883,12 +964,22 @@ function applyLibrary(data) {
   const key = JSON.stringify([data.files, data.roots, data.hiddenFiles]);
   model.files = data.files;
   model.roots = data.roots;
-  if (Array.isArray(data.hiddenFiles)) model.hiddenFiles = data.hiddenFiles;
+  if (Array.isArray(data.hiddenFiles)) {
+    model.hiddenFiles = data.hiddenFiles;
+    if ($('#hidden-dialog').open) renderHiddenDialog();
+  }
   if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); tools.favorites.sync(); }
   $('#library-warning').textContent = data.warnings.join('；');
 }
 async function refreshCurrent() {
-  $('#connection').textContent = '本地文件 · 自动更新';
+  disconnected = false;
+  connectionStatus();
+  for (const [id, { position }] of unsaved) {
+    if (!model.files.some(file => file.id === id)) {
+      unsaved.delete(id);
+      connectionStatus();
+    } else if (!saving.has(id)) writePosition(position);
+  }
   if (model.current && !model.loading && !isSelectionEditorOpen()) {
     const latest = model.files.find(file => file.id === model.current.id);
     if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
@@ -897,15 +988,17 @@ async function refreshCurrent() {
 async function poll() {
   try {
     if (!document.hidden) {
-      if ($('#connection').textContent.startsWith('连接已断开')) model.token = (await api('bootstrap')).token;
+      if (disconnected) model.token = (await api('bootstrap')).token;
       const params = new URLSearchParams({ poll: '1', doc: model.current?.id || '', since: libraryVersion });
+      const revision = visibilityRevision;
       const data = await api('library?' + params);
+      if (revision !== visibilityRevision) return;
       if (!data.unchanged) applyLibrary(data);
       libraryVersion = data.version || '';
       await refreshCurrent();
     }
   }
-  catch { $('#connection').textContent = '连接已断开，正在重试…'; }
+  catch { disconnected = true; connectionStatus(); }
   finally { setTimeout(poll, 2000); }
 }
 async function boot() {
@@ -924,7 +1017,10 @@ async function boot() {
     renderLibrary();
     const last = model.files.some(file => file.id === data.lastDocument) ? data.lastDocument : tools.firstTab();
     const id = new URLSearchParams(location.search).get('doc') || last;
-    if (id) await openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
+    if (id) {
+      if (history.state?.id !== id) rememberDocument(id, location.hash, true);
+      await openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
+    }
     poll();
   } catch (error) { toast(`启动失败：${error.message}。请启动本地服务后刷新页面。`); }
 }

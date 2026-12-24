@@ -1,3 +1,4 @@
+import { copyFeedback, resetCopyFeedback } from './copy-feedback.js';
 const selector = '.katex, .katex-error';
 
 function source(node) {
@@ -92,6 +93,7 @@ async function formulaPng(node) {
 
 export function initFormulaCopy(article, pane, toast) {
   const bar = document.getElementById('formula-copy');
+  const primary = bar.querySelector('[data-format=latex]');
   const options = document.getElementById('formula-options');
   const formats = document.getElementById('formula-formats');
   let target, timer;
@@ -110,6 +112,7 @@ export function initFormulaCopy(article, pane, toast) {
     if (!formula || !article.contains(formula)) return;
     clearTimeout(timer);
     if (target === formula) return;
+    resetCopyFeedback(primary);
     target = formula;
     expand(false);
     bar.hidden = false;
@@ -121,6 +124,11 @@ export function initFormulaCopy(article, pane, toast) {
     bar.style.top = Math.min(top, innerHeight - bar.offsetHeight - 6) + 'px';
     bar.classList.toggle('above', rect.top > innerHeight - 130);
   }
+  new ResizeObserver(() => {
+    if (bar.hidden) return;
+    const excess = bar.getBoundingClientRect().right - innerWidth + 6;
+    if (excess > 0) bar.style.left = Math.max(6, bar.offsetLeft - excess) + 'px';
+  }).observe(bar);
   function deferHide() {
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -181,17 +189,15 @@ export function initFormulaCopy(article, pane, toast) {
     const format = event.target.closest('[data-format]')?.dataset.format;
     if (!format || !target) return;
     const node = target;
-    hide();
+    expand(false);
     if (!article.contains(node)) return;
-    try {
+    const label = { png: ' PNG', latex: ' LaTeX', markdown: ' Markdown' }[format];
+    await copyFeedback(primary, label, async () => {
       if (format === 'png') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': formulaPng(node) })]);
       } else {
         await navigator.clipboard.writeText(format === 'latex' ? source(node) : formulaMarkdown(node));
       }
-      toast('已复制' + ({ png: '公式图片', latex: ' LaTeX', markdown: ' Markdown' })[format]);
-    } catch {
-      toast(format === 'png' ? '图片复制失败，请改用 LaTeX 或 Markdown' : '复制失败，请检查剪贴板权限');
-    }
+    }, toast, format === 'png' ? '图片复制失败，请改用 LaTeX 或 Markdown' : '复制失败，请检查剪贴板权限');
   };
 }

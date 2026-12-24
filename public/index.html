@@ -62,7 +62,6 @@
   <main class="workspace">
     <header class="toolbar">
       <button id="toggle-library" class="icon-button" aria-label="收起文档库" aria-expanded="true" title="文档库">☰</button>
-      <button id="exit-focus" class="focus-only">退出专注</button>
       <span id="focus-title" class="focus-only"></span>
       <button id="focus-marks" class="focus-only" aria-label="临时显示阅读标记" title="临时显示阅读标记" aria-pressed="false"></button>
       <button id="focus-settings" class="focus-only" aria-label="阅读外观" title="阅读外观"></button>
@@ -92,6 +91,7 @@
         </div>
         <div id="document-view" hidden><div class="document-meta"><button id="document-label" title="查看文档统计"></button><span id="document-update"></span></div><article id="article" class="article" tabindex="-1"></article><div class="end-note">读到这里，也是一种积累。</div></div>
       </section>
+      <button id="reading-jump" hidden title="返回顶部" aria-label="返回顶部"></button>
       <div id="outline-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整章节目录宽度" aria-orientation="vertical" aria-controls="outline" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
       <aside id="outline" class="outline" aria-label="阅读侧栏" data-panel="toc">
         <div class="panel-tabs">

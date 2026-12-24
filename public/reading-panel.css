@@ -65,7 +65,7 @@
 @media (max-width: 450px) {
   .toolbar-right button { padding-inline: 6px }
   #breadcrumb { display: none }
-  .toolbar-right { flex: 1; justify-content: space-between }
+  .toolbar-right { flex: 1; justify-content: flex-end }
 }
 
 #repair-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px; color: var(--accent); background: var(--accent-soft); font-size: 13px }

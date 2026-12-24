@@ -32,7 +32,59 @@ try {
     [ann]: JSON.stringify({ version: 8, annotations: [{ id: 'a', quote: 'Old', note: 'retain', color: 'red', other: 7 }] }),
     [gaps]: JSON.stringify([{ id: 'g', quote: 'Gone', grade: 'remembered', hint: 'retain' }])
   };
+  library.state.lastDocument = id;
   await page.goto(base);
+  await page.waitForSelector('#article h1');
+  const otherRow = '.file-item[title$="Other.md"]';
+  await page.focus('.folder-row');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForSelector('.folder-row[aria-expanded=false]:focus');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('End');
+  assert(await page.locator(otherRow + ':focus').count());
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'Second' }).waitFor();
+  const length = await page.evaluate(() => history.length);
+  await click(otherRow);
+  await page.goBack();
+  await page.getByRole('heading', { name: 'Test' }).waitFor();
+  assert.equal(await page.evaluate(() => history.length), length);
+  await page.goForward();
+  await page.getByRole('heading', { name: 'Second' }).waitFor();
+  await page.goBack();
+  await page.waitForSelector('.table-box');
+  const fail = route => route.fulfill({ status: 500, json: { error: 'test failure' } });
+  await page.route('**/api/hidden', fail);
+  await page.hover(otherRow);
+  await click(otherRow + ' .file-action-btn');
+  await page.waitForSelector('#toast .toast-action');
+  assert.match(await page.innerText('#toast'), /隐藏未确认/);
+  assert.equal(await page.locator(otherRow).count(), 1);
+  await page.unroute('**/api/hidden', fail);
+  await click('#toast .toast-action');
+  await page.waitForSelector('#hidden-toggle');
+  await click('#hidden-toggle');
+  await page.route('**/api/hidden', fail);
+  await click('#restore-all-hidden');
+  await page.waitForSelector('#hidden-dialog .toast-action');
+  assert(await page.isVisible('#hidden-list button'));
+  await page.unroute('**/api/hidden', fail);
+  await click('#hidden-dialog .toast-action');
+  await page.waitForSelector('#hidden-dialog', { state: 'hidden' });
+  await page.route('**/api/progress', fail);
+  await page.evaluate(() => { document.querySelector('#reading-pane').scrollTop = 850; });
+  await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('未保存'));
+  await page.waitForResponse(r => r.url().includes('/api/library?'));
+  await page.waitForResponse(r => r.url().endsWith('/api/progress') && r.status() === 500);
+  assert.match(await page.innerText('#connection'), /未保存/);
+  const latestRatio = await page.locator('#reading-pane').evaluate(el => {
+    el.scrollTop = 1250;
+    return el.scrollTop / (el.scrollHeight - el.clientHeight);
+  });
+  await page.waitForRequest(r => r.url().endsWith('/api/progress') && r.postDataJSON().ratio === latestRatio);
+  await page.unroute('**/api/progress', fail);
+  await page.waitForFunction(() => document.querySelector('#connection').textContent.includes('自动更新'));
+  assert.equal(library.state.progress[id].ratio, latestRatio);
   await page.evaluate(seed => Object.assign(localStorage, seed), data);
   await page.goto(base + '/?doc=' + id);
   await page.waitForSelector('#article h1');
@@ -83,6 +135,13 @@ try {
   await page.check('#restore-tabs');
   await page.getByRole('button', { name: '恢复误关标签' }).click();
   await page.waitForSelector('.table-box');
+  await click('.annotation-highlight');
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.fill('#annotation-note', 'History draft');
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(doc => location.search.includes(doc) && document.querySelector('#toast').textContent.includes('未保存'), id);
+  assert.equal(await page.inputValue('#annotation-note'), 'History draft');
+  await click('#annotation-cancel');
   await page.reload();
   await page.waitForSelector('.doc-tab.current');
   assert.equal(await page.locator('.doc-tab').count(), 2);
@@ -113,6 +172,24 @@ try {
       async writeText(value) { window.copied = value; }
     } });
   });
+  await page.evaluate(() => {
+    const clipboard = navigator.clipboard;
+    const writeText = clipboard.writeText;
+    window.writeCount = 0;
+    clipboard.writeText = () => new Promise(resolve => {
+      window.writeCount++;
+      window.finishCopy = () => { clipboard.writeText = writeText; resolve(); };
+    });
+  });
+  await click('#doc-menu');
+  await click('#copy-path');
+  await page.getByText('处理中…', { exact: true }).waitFor();
+  await click('#copy-path');
+  assert.equal(await page.evaluate(() => window.writeCount), 1);
+  await page.evaluate(() => window.finishCopy());
+  await page.waitForSelector('#copy-path[data-copy-state=done]');
+  await page.waitForSelector('#copy-path[data-copy-state]', { state: 'detached' });
+  await page.keyboard.press('Escape');
   await click('.table-toggle');
   await click('.table-options button:nth-child(4)');
   await page.waitForFunction(() => window.copied?.['image/png'] > 100);

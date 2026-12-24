@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-export function initCommands({ model, openDocument, openLibrary, reopen }) {
+export function initCommands({ model, openDocument, openLibrary, reopen, jump }) {
   const dialog = $('#command-dialog');
   const input = $('#command-query');
   const list = $('#command-list');
@@ -32,7 +32,12 @@ export function initCommands({ model, openDocument, openLibrary, reopen }) {
       ['添加文件夹','add-folder'], ['学习数据与备份','backup-open']]) add(name, () => $('#' + id).click());
     if (model.current) {
       add('恢复误关标签', reopen);
-      for (const [name, id] of [['标签管理','menu-tabs'], ['专注阅读','focus-mode'], ['查看批注与高亮','annotation-button'],
+      if (!model.review.active) {
+        add('返回顶部', jump.top);
+        if (jump.canReturn()) add('返回原处', jump.back);
+        add('跳转至文末', jump.end);
+      }
+      for (const [name, id] of [['标签管理','menu-tabs'], [document.body.classList.contains('focus-reading') ? '退出专注阅读' : '专注阅读','focus-mode'], ['查看批注与高亮','annotation-button'],
         ['挖空复习','cloze-button'], ['定位当前文档','locate'], ['打开所在文件夹','reveal-file']]) add(name, () => $('#' + id).click());
     }
     for (const file of model.files) {
@@ -47,7 +52,11 @@ export function initCommands({ model, openDocument, openLibrary, reopen }) {
   input.oninput = draw;
   input.onkeydown = event => {
     if (event.isComposing) return;
-    if (event.key === 'Enter') list.children[active]?.click();
+    if (event.key === 'Enter') {
+      // Closing the dialog restores focus. Do not activate that button a second time.
+      event.preventDefault();
+      list.children[active]?.click();
+    }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       choose(active + (event.key === 'ArrowDown' ? 1 : -1));

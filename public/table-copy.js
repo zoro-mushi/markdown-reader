@@ -1,3 +1,4 @@
+import { copyFeedback } from './copy-feedback.js';
 import { bindCopyMenu, closeCopyMenu } from './copy-menu.js';
 import { tableImage } from './table-image.js';
 import { formulaMarkdown } from './formula-copy.js';
@@ -69,10 +70,9 @@ export function initTableCopy(article, svgIcon, toast) {
       const hide = bindCopyMenu(bar, toggle, menu);
       const copy = async (format, index) => {
         if (!menu.hidden) hide(true);
-        try {
-          await copyTable(table, format, index);
-          toast('已复制' + (index === undefined ? format : '第 ' + (index + 1) + ' ' + format));
-        } catch (error) { toast(error instanceof RangeError ? error.message : '复制失败，请允许剪贴板写入，或手动选择表格复制'); }
+        const label = index === undefined ? format : '第 ' + (index + 1) + ' ' + format;
+        await copyFeedback(primary, label, () => copyTable(table, format, index), toast,
+          '复制失败，请允许剪贴板写入，或手动选择表格复制');
       };
       primary.onclick = () => copy('表格');
       for (const [label, detail] of [['表格', '保留格式，适合 Word、Excel'], ['Markdown', '保留表格语法和对齐方式'], ['TSV', '用制表符分隔各列'], ['PNG', '白底整表图片，公式显示源码']]) {

@@ -1,3 +1,4 @@
+import { copyFeedback } from './copy-feedback.js';
 import { bindCopyMenu } from './copy-menu.js';
 
 export function initDiagrams({ model, article, element, toast, svgIcon }) {
@@ -12,10 +13,8 @@ export function initDiagrams({ model, article, element, toast, svgIcon }) {
       if (menu.contains(event.target)) hide(true);
     });
     bar.querySelector('.diagram-copy').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(node.dataset.mermaid);
-        toast('Mermaid 源码已复制');
-      } catch { toast('复制失败，请展开源码后手动复制'); }
+      await copyFeedback(bar.firstElementChild.disabled ? bar.querySelector('.diagram-copy') : bar.firstElementChild, '源码',
+        () => navigator.clipboard.writeText(node.dataset.mermaid), toast, '复制失败，请展开源码后手动复制');
     };
   }
   let mermaidPromise;
@@ -196,7 +195,7 @@ export function initDiagrams({ model, article, element, toast, svgIcon }) {
       else if (action === 'zoom-out') zoomDiagram(controller, controller.scale / DIAGRAM_ZOOM_STEP);
       else if (action === 'fit') fitDiagram(controller);
       else if (action === 'expand') setExpandedDiagram(controller, !figure.classList.contains('is-expanded'));
-      else if (action === 'copy-png') copyPng(controller);
+      else if (action === 'copy-png') copyPng(controller, button);
       else if (action === 'export-svg' || action === 'export-png') exportDiagram(controller, action.slice(7));
     }));
     viewport.addEventListener('keydown', event => {
@@ -372,19 +371,16 @@ export function initDiagrams({ model, article, element, toast, svgIcon }) {
         canvas.toBlob(png => png ? resolve(png) : reject(new Error('PNG 生成失败')), 'image/png'));
     } finally { URL.revokeObjectURL(url); }
   }
-  async function copyPng(controller) {
+  async function copyPng(controller, button) {
     if (!controller.enabled) return;
-    try {
+    await copyFeedback(button, ' PNG', async () => {
       // Submit a promise during the click so the browser retains user activation.
       if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error();
       const png = diagramBlob(controller, 'png');
       // A permission denial can reject write() before the browser consumes the blob.
       png.catch(() => {});
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      toast('Mermaid 图片已复制');
-    } catch (error) {
-      toast(error instanceof RangeError ? error.message : '图片复制失败，请检查剪贴板权限或下载 PNG / SVG');
-    }
+    }, toast, '图片复制失败，请检查剪贴板权限或下载 PNG / SVG');
   }
   async function exportDiagram(controller, format) {
     if (!controller.enabled) return;

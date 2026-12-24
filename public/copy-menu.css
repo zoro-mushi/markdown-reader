@@ -30,3 +30,14 @@
   .diagram-copy-group { margin-left: auto }
   .diagram-options { width: min(180px, 70vw) }
 }
+
+button[data-copy-state] { white-space: nowrap }
+#formula-copy:has([data-copy-state]) { max-width: calc(100vw - 12px) }
+button[data-copy-state=busy] { cursor: progress }
+body button[data-copy-state=done] {
+  background: #e0f1eb !important; color: #166455 !important;
+}
+[data-mode=dark] button[data-copy-state=done] {
+  background: #1f433c !important; color: #a4edd0 !important;
+}
+.table-box:has([data-copy-state]) .table-actions { opacity: 1 !important; visibility: visible !important }
