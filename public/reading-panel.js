@@ -1,11 +1,11 @@
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const labels = { remembered: '记住了', uncertain: '有点模糊', forgotten: '忘记了' };
-const tabs = { results: '#find-results-toggle', toc: '#toc-toggle', annotations: '#annotation-button', clozes: '#cloze-button' };
+const tabs = { type: '#type-button', bookmarks: '#bookmark-button', results: '#find-results-toggle', toc: '#toc-toggle', annotations: '#annotation-button', clozes: '#cloze-button' };
 const isMistake = record => ['uncertain', 'forgotten'].includes(record.grade);
 
 export function initReadingPanel({
-  model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
+  model, store, workspace, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
 }) {
@@ -337,15 +337,16 @@ export function initReadingPanel({
     for (const [name, selector] of Object.entries(tabs)) {
       $(selector).setAttribute('aria-pressed', String(visible && tab() === name));
     }
-    if (!visible || ['toc', 'results'].includes(tab())) { leader.setAttribute('hidden', ''); return; }
+    if (!visible || ['toc', 'results', 'type', 'bookmarks'].includes(tab())) { leader.setAttribute('hidden', ''); return; }
     if (tab() === 'annotations') drawNotes();
     else drawGaps();
     focusRecord(active, false);
   }
   function layout(name) {
+    workspace.layout(name);
     side.dataset.panel = name;
     $('#outline-contents').hidden = name !== 'toc';
-    container.hidden = $('#panel-settings').hidden = ['toc', 'results'].includes(name);
+    container.hidden = $('#panel-settings').hidden = ['toc', 'results', 'type', 'bookmarks'].includes(name);
     $('#search-pane').hidden = name !== 'results';
     if (name === 'results') results();
     $('#annotations-pane').hidden = name !== 'annotations';
@@ -458,7 +459,7 @@ export function initReadingPanel({
   for (const name of ['reader-focus', 'reader-library']) document.addEventListener(name, event => {
     if (!canLeave()) { event.preventDefault(); return; }
     if (repair) cancelRepair();
-    if (tab() !== 'toc' && (event.type === 'reader-library' || model.review.active)) show('toc');
+    if (tab() !== 'toc' && (event.type === 'reader-library' || model.review.active || ['type', 'bookmarks'].includes(tab()))) show('toc');
   });
   pane.addEventListener('scroll', align, { passive: true });
   container.addEventListener('scroll', align, { passive: true });

@@ -66,6 +66,7 @@ export async function createReader({
           finally { picking = false; }
         }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
+        else if (url.pathname === '/api/scan') return send(res, 200, await library.scanRange(body));
         else if (url.pathname === '/api/roots') await library.addRoot(body.path);
         else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
         else if (url.pathname === '/api/hidden') return send(res, 200, { ok: true, hiddenFiles: await library.updateHidden(body.hidden, body.change) });

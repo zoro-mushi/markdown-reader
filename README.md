@@ -98,6 +98,12 @@ npm run pack:deps   # 仅打包精简后的离线 node_modules
 
 排序、文件夹折叠状态和侧栏宽度保存在当前浏览器，不跨浏览器同步。偏好损坏或无法读取时使用默认值；无法保存时显示提示，本次调整仍可在当前页面使用。
 
+### 排版、书签和扫描
+
+- 从顶部滑杆图标或「阅读外观 → 更多排版设置」进入[阅读排版](examples/notes/reading-appearance.md)。可选标准、舒展、紧凑，单独调整字体、字号、行距与段距。页面宽度支持自适应、固定上限（640–3840 px）和铺满，宽表格可选铺满。应用前可关闭侧栏取消。旧版字号保留，恢复默认不改变主题。
+- 从顶部[书签](examples/scenarios/long-document.md)入口保存多个段落。在左侧「全部书签」跨文档跳转、重命名、移除或撤销移除。原文改变后先匹配摘录与上下文，无法可靠匹配时手动确认新位置。
+- 从文档库底部打开[扫描详情](examples/notes/library-management.md)，查看最近一次扫描的数量、上限与耗时。支持优先扫描已登记目录或其一级子目录，之后继续扫描其他目录。达到上限时，范围外的文档可能暂时不可见。优先顺序作用于本地服务的所有窗口，重启后清除。
+
 ### 章节、查找与普通图片
 
 - 目录可选择一级、二级或全部，也可逐项展开。折叠时保留当前章节及上级标题。悬停或聚焦标题旁的复制按钮，可复制当前本地服务的章节链接。
@@ -129,7 +135,7 @@ npm run pack:deps   # 仅打包精简后的离线 node_modules
 | 复制到其他应用 | [表格、行列与图片](examples/notes/table-playground.md) · [代码与公式](examples/notes/code-and-math.md) · [Mermaid 图集](examples/notes/mermaid-gallery.md) |
 | 管理阅读任务 | [标签、收藏与最近阅读](examples/notes/reading-workspace.md) · [快捷操作](examples/notes/shortcuts.md) |
 | 查找和续读 | [查找与定位](examples/notes/search-and-navigation.md) · [长文与重复段落](examples/scenarios/long-document.md) · 同名文档 [Java](examples/scenarios/java/introduction.md) 和 [Python](examples/scenarios/python/introduction.md) |
-| 复习与备份 | [阅读笔记](examples/notes/reading-notes.md) · [批注与挖空](examples/notes/annotations-and-cloze.md) · [学习记录导出与只读预览](examples/notes/learning-backup.md) |
+| 复习与备份 | [阅读笔记](examples/notes/reading-notes.md) · [批注与挖空](examples/notes/annotations-and-cloze.md) · [学习记录导出、恢复与撤销](examples/notes/learning-backup.md) |
 
 以下是两个示例文档在鎏页中的实际展示截图，包含左侧文档库、正文和右侧章节目录：
 
@@ -143,7 +149,7 @@ npm run pack:deps   # 仅打包精简后的离线 node_modules
 
 - **正文：** 始终来自你添加的 MD 文件，应用不修改或删除源文件。
 - **阅读数据：** 默认位于外部用户数据目录（全新部署）或沿用项目内旧版 `.reader-data/state.json`，保存文件夹、文档身份、主题、阅读位置；可通过 `READER_DATA_DIR` 或外部配置文件指定。
-- **标注数据：** 标注、高亮和挖空按文档身份保存在当前浏览器的 localStorage 中；不会写回 Markdown，也不会自动同步到其他浏览器或设备。清理浏览器站点数据可能丢失这些记录。
+- **标注数据：** 标注、高亮、书签和挖空按文档身份保存在当前浏览器的 localStorage 中；不会写回 Markdown，也不会自动同步到其他浏览器或设备。清理浏览器站点数据可能丢失这些记录。
 - **备份：** 退出应用后备份整个 .reader-data 文件夹；MD 文件按原位置另行备份。数据目录包含本机文档路径，不应公开提交。需要保留标注时，还要保留当前浏览器的站点数据。
 - **项目移动：** 可以整体移动项目，保持文档所在路径不变即可继续使用。若文档也被移动，同一卷内的文件身份可帮助恢复关联；跨卷迁移或文件身份变化首版不保证自动关联。
 - **原 HTML：** 现有转换技能继续可用；阅读器的批注与挖空记录不会从旧 HTML 自动迁移。
@@ -152,8 +158,9 @@ npm run pack:deps   # 仅打包精简后的离线 node_modules
 ## 学习数据与备份
 
 - 在「待修复」卡片点击「重新关联原文」，选择同一段落内未标记的文字，预览新旧原文后确认。保留原批注、颜色、提示、评级和时间。取消或按 Esc 可退出。
-- 在文档库底部或文档更多菜单打开「学习数据与备份」。JSON 包含此站点保存的批注、高亮、挖空、收藏与最近阅读。当前文档的标注还可单独导出 Markdown。请将文件存放在仓库外，备份可能包含隐私内容和答案。
-- 选择 JSON 可只读预览新增、重复、冲突及未匹配文档数。未提供写回操作，不能以此替代浏览器站点数据与 `.reader-data` 的完整备份。
+- 在文档库底部或文档更多菜单打开「学习数据与备份」。JSON 包含此站点保存的批注、高亮、挖空、书签、收藏与最近阅读。当前文档的标注还可单独导出 Markdown。请将文件存放在仓库外，备份可能包含隐私内容和答案。
+- 选择 JSON 可只读预览新增、重复、冲突及未匹配文档数。选择恢复范围后，重复和未匹配项跳过，冲突默认保留本地。最近阅读默认不选，选中后仅补足 30 篇以内的空位。
+- 「备份并恢复」需再次确认。写入前在本站保存涉及的存储项副本，空间不足时停止。可在报告或下次打开备份窗口时撤销最近一次合并，若这些存储项又有变化则拒绝覆盖。请先独立导出 JSON，并保留服务数据目录、站点数据与原始文档。[示例操作](examples/notes/learning-backup.md)
 
 ## 高频阅读操作
 
@@ -181,7 +188,7 @@ npm run pack:deps   # 仅打包精简后的离线 node_modules
 - 当前正文搜索按连续文本片段匹配，不跨强调/链接等行内节点；不搜索 Mermaid 图中文字，最多显示 3000 处匹配。文件列表搜索不等同于全库正文搜索。
 - 为避免误扫依赖目录，忽略隐藏目录/文件、符号链接、node_modules、vendor、dist、build。首版最多 5000 篇文档、20000 个目录，单篇正文不超过 10 MB。
 - 相对 MD 链接与图片需要位于已添加的目录内；本地非图片附件尚未接入。Mermaid 浅色模式使用中性主题，深色模式自动切换为深色主题并重新渲染。
-- 批注、高亮、挖空回忆与 Mermaid 缩放已加入；全库正文搜索、跨设备记录同步、记录导入、独立桌面安装包与 HTML 导出尚未加入。
+- 批注、高亮、挖空回忆与 Mermaid 缩放已加入；全库正文搜索、跨设备记录同步、独立桌面安装包与 HTML 导出尚未加入。
 
 ## 项目结构
 
@@ -237,6 +244,8 @@ server.js 提供本地 HTTP 接口；lib/library.js 管理文档与持久数据�
 - `npm test` 运行 Node 测试，不需要浏览器。
 - `node tests/examples.mjs` 使用下述浏览器环境验证真实示例库，在临时目录保存状态。加 `--screenshots` 可更新本页两张实拍截图。测试解码 PNG 并检查尺寸与颜色，未向系统剪贴板写入数据。
 - `node tests/browser.mjs` 使用已安装的 Playwright 与 Chromium 自动创建临时库，验证标记修复、备份预览、标签、命令、收藏、表格、查找刷新、图表及窄屏布局。剪贴板写入使用测试替身。若项目未安装 Playwright，可通过当前进程的 `READER_PLAYWRIGHT` 指向本机已有的 playwright-core 包目录，通过 `READER_CHROMIUM` 指向浏览器可执行文件。
+- `node tests/workspace.mjs` 用独立库验证排版、书签重定位、扫描范围、恢复与撤销。
+- `node tests/workspace-benchmark.mjs` 用 1000 篇临时文档测量扫描、快捷检索、切换和内存。请单独运行，避免其他回归影响结果。
 - `node tests/benchmark.mjs` 建立 300 篇临时文档测量请求开销。指定 `READER_PLAYWRIGHT` 后还会在浏览器中测量 5000 段长文的位置采集。两个脚本均不访问个人文档库。
 
 ### 上一阶段验证（2026-12-23）

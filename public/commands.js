@@ -36,6 +36,8 @@ export function initCommands({ tabs, readIds, model, openDocument, openLibrary, 
     if (model.current) {
       if (!model.review.active) {
         add('查找正文', () => $('#find-button').click(), /Mac/.test(navigator.platform) ? '⌘ F' : 'Ctrl F');
+        add('阅读排版', () => $('#type-button').click());
+        add('文档书签', () => $('#bookmark-button').click());
         add('章节目录', () => $('#chapter-index').click());
         for (const [name, id] of [['上一节', 'chapter-prev'], ['下一节', 'chapter-next']]) {
           if (!$('#chapter-steps').hidden && !$('#' + id).disabled) add(name, () => $('#' + id).click());
@@ -53,6 +55,7 @@ export function initCommands({ tabs, readIds, model, openDocument, openLibrary, 
       for (const [name, id] of [['标签管理','menu-tabs'], ['查看批注与高亮','annotation-button'],
         ['挖空复习','cloze-button'], ['定位当前文档','locate'], ['打开所在文件夹','reveal-file']]) add(name, () => $('#' + id).click());
     }
+    add('文档库扫描详情', () => $('#scan-open').click());
     add('筛选文档库', () => { if (openLibrary() !== false) $('#file-query').focus(); });
     for (const [name, id] of [['最近阅读','recent-docs'], ['我的收藏','saved-docs'], ['阅读外观与主题','appearance'],
       ['添加文件夹','add-folder'], ['学习数据与备份','backup-open']]) add(name, () => $('#' + id).click());

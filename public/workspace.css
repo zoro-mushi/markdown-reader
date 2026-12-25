@@ -1,0 +1,78 @@
+#document-view.custom-type[data-width-mode="fixed"] { width: min(100%, var(--reading-width)); max-width: none }
+#document-view.custom-type[data-width-mode="fill"] { width: 100% }
+#page-width { margin-top: 16px }
+#page-width output { float: right; color: var(--accent) }
+#page-width .segments { margin-bottom: 8px }
+#document-view.custom-type .article { font-family: var(--reading-font); line-height: var(--line-height) }
+#document-view.custom-type .article p { margin-block: var(--paragraph-gap) }
+.workspace-pane { display: flex; min-height: 0; flex: 1; flex-direction: column; font-size: 13px }
+.workspace-pane > strong { padding: 15px 16px 0; font-size: 15px }
+.workspace-scroll { min-height: 0; flex: 1; padding: 15px 16px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.workspace-pane footer { padding: 12px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between }
+.workspace-pane button, #restore-flow button, #more-type, #restore-undo { padding: 7px; font-size: 13px }
+.workspace-pane button:not(.primary):hover, #type-button[aria-pressed=true], #bookmark-button[aria-pressed=true], #more-type, #library-warning button { background: var(--accent-soft); color: var(--accent) }
+.segments { display: flex; gap: 3px; background: var(--panel); border-radius: 8px; padding: 3px; margin: 8px 0 18px }
+.segments button { flex: 1; padding-inline: 3px }
+.segments button[aria-pressed=true] { color: var(--accent); background: var(--card); box-shadow: 0 1px 4px #20325020; font-weight: 600 }
+#type-ranges label { display: block; margin: 16px 0 }
+#type-ranges input { display: block; width: 100%; padding: 0; margin: 9px 0; accent-color: var(--accent); cursor: pointer }
+#type-ranges output, #preset-label { float: right; color: var(--accent) }
+#type-hint, #scan-result, #bookmark-quote { background: var(--accent-soft); color: var(--accent); line-height: 1.7; font-size: 13px; padding: 12px; border-radius: 8px; overflow-wrap: anywhere }
+#bookmark-pins { position: relative; height: 0 }
+#bookmark-pins button { position: absolute; left: -25px; width: 24px; padding: 4px; color: var(--accent); opacity: .5; z-index: 1 }
+#bookmark-pins button:is(.saved,:hover,:focus-visible) { opacity: 1 }
+#bookmark-pins .saved svg { fill: currentColor }
+.bookmark-target { outline: 2px solid var(--accent); outline-offset: 3px }
+#bookmark-list { overflow-wrap: anywhere }
+#bookmark-list h4 { color: var(--muted); margin: 16px 0 0 }
+.bookmark-card { padding: 14px 0; border-bottom: 1px solid var(--line) }
+.bookmark-card button { font-size: 12px; color: var(--accent); padding: 5px }
+.bookmark-card .bookmark-title { display: block; width: 100%; font-size: 14px; padding: 5px 0; color: var(--text); font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere }
+.bookmark-card p, .bookmark-card small:not(.error), .workspace-pane footer small { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 5px 0 }
+#bookmark-name, #scan-range { display: block; width: 100%; margin: 12px 0; padding: 9px; background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 6px }
+#scan-dialog, #backup-dialog { width: min(640px,94vw); overflow-wrap: anywhere }
+#scan-stats { color: var(--muted); font-size: 13px; margin: 16px 0 }
+#scan-stats progress { width: 100%; height: 9px; display: block; accent-color: var(--accent); margin: 8px 0 16px }
+#scan-stats .limit { accent-color: #c08432 }
+#library-warning button { padding: 3px; font-size: 12px }
+#scan-open { padding: 5px }
+.restore-stages { display: flex; justify-content: space-between; margin-block: 14px; font-size: 13px; color: var(--muted); counter-reset: step }
+.restore-stages span { display: flex; align-items: center; gap: 6px; white-space: nowrap }
+.restore-stages span::before { counter-increment: step; content: counter(step); width: 23px; height: 23px; background: var(--panel); border-radius: 50%; display: grid; place-items: center }
+.restore-stages [aria-current] { color: var(--accent); font-weight: 600 }
+.restore-stages [aria-current]::before { background: var(--accent); color: white }
+#restore-flow table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+#restore-flow th, #restore-flow td { padding: 9px 5px; text-align: right; border-bottom: 1px solid var(--line) }
+#restore-flow th { background: var(--panel); color: var(--muted) }
+#restore-flow :is(th,td):first-child { text-align: left }
+#restore-flow td label { padding: 0; border: 0 }
+#restore-flow > button.primary { display: block; margin-left: auto }
+#restore-flow > button:not(.primary) { float: left }
+@media(max-width:480px) {
+  .restore-stages span::before { display: none }
+  #restore-flow table, .restore-stages { font-size: 12px }
+  #restore-flow th, #restore-flow td { padding: 8px 2px }
+}
+#restore-flow label { white-space: pre-wrap; display: block; line-height: 1.8; padding: 9px; border-bottom: 1px solid var(--line); cursor: pointer }
+#restore-flow input { width: auto; margin-right: 8px; accent-color: var(--accent) }
+#restore-flow button { margin: 12px 10px 0 0 }
+@media(max-width:950px) {
+  .workspace-pane > strong { padding-top: 6px }
+  .workspace-scroll, .workspace-pane footer { padding: 7px 12px }
+}
+@media(max-width:600px) {
+  .toolbar .toolbar-right button { padding-inline: 3px }
+  #bookmark-pins button { left: -23px }
+}
+@media(max-width:390px) {
+  .toolbar .toolbar-right button { padding-inline: 2px }
+  .toolbar-right .toolbar-count { display: none }
+}
+@media(min-width:701px) and (max-width:850px) {
+  .toolbar .toolbar-right button { padding-inline: 5px }
+}
+#all-bookmarks { display: flex; align-items: center; gap: 7px; padding: 6px; width: 100%; margin-bottom: 9px; font-size: 13px; color: var(--muted) }
+#all-bookmarks:hover { background: var(--accent-soft); color: var(--accent) }
+#all-bookmarks .ui-icon { width: 16px }
+#bookmark-list .error { color: #b34b32 }
+:root[data-mode=dark] #bookmark-list .error { color: #f49d87 }

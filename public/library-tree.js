@@ -93,6 +93,14 @@ export function initTree({
       }
     }
     if (changed) saveCollapsedFolders();
+    return changed;
+  }
+
+  // Only a collapsed ancestor requires rebuilding the tree on document switches.
+  function selectFile(id) {
+    if (ensureDocumentVisible(id)) return renderLibrary();
+    list.querySelector('.file-item[aria-current=true]')?.setAttribute('aria-current', 'false');
+    list.querySelector('.file-item[data-key="' + CSS.escape(id) + '"]')?.setAttribute('aria-current', 'true');
   }
 
   const list = $('#file-list');
@@ -360,5 +368,5 @@ export function initTree({
     $('#sort-button').setAttribute('aria-expanded', 'false');
     renderLibrary();
   });
-  return { renderLibrary, ensureDocumentVisible };
+  return { renderLibrary, ensureDocumentVisible, selectFile };
 }

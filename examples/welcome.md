@@ -11,7 +11,7 @@ title: 从这里开始，安心阅读
 
 - **整理资料**　[复制表格](./notes/table-playground.md) · [复制代码与公式](./notes/code-and-math.md) · [复制 Mermaid 图片](./notes/mermaid-gallery.md)
 - **切换阅读**　[管理标签与收藏](./notes/reading-workspace.md) · [查找与定位](./notes/search-and-navigation.md) · [长文续读](./scenarios/long-document.md)
-- **复习与备份**　[批注和挖空](./notes/annotations-and-cloze.md) · [导出与恢复预览](./notes/learning-backup.md) · [快捷操作速查](./notes/shortcuts.md)
+- **复习与备份**　[批注和挖空](./notes/annotations-and-cloze.md) · [备份、恢复与撤销](./notes/learning-backup.md) · [快捷操作速查](./notes/shortcuts.md)
 - **熟悉环境**　[管理文档库](./notes/library-management.md) · [调整外观](./notes/reading-appearance.md) · [核对字数](./notes/document-statistics.md) · [自动更新](./notes/live-update.md)
 
 ## 先复制一张图
@@ -34,19 +34,19 @@ flowchart LR
 
 | 练习入口 | 试一试 |
 | --- | --- |
-| [文档库管理](./notes/library-management.md) | 悬停文件名，用键盘浏览文件树，添加临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径并在系统中定位 |
+| [文档库管理](./notes/library-management.md) | 查看扫描上限并优先扫描子目录，悬停文件名，用键盘浏览文件树，添加临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径并在系统中定位 |
 | [同名文件](./scenarios/java/introduction.md) · [另一份笔记](./scenarios/python/introduction.md) | 搜索 introduction，靠路径区分 Java 和 Python 两篇笔记 |
-| [阅读外观](./notes/reading-appearance.md) | 切换明暗、强调色和字号，调整侧栏，检查窄屏抽屉与触屏操作 |
+| [阅读外观](./notes/reading-appearance.md) | 预览排版、应用预设、恢复默认，切换明暗、强调色和字号，调整侧栏，检查窄屏抽屉与触屏操作 |
 | [文档统计](./notes/document-statistics.md) | 核对字数、阅读时间、代码行数、图片与标题数量 |
 | [标签、收藏与专注](./notes/reading-workspace.md) | 区分同名标签，从全部标签切换，右击定位、收藏、复制路径，固定、拖动和恢复标签，筛选最近阅读，撤销取消收藏，原位进出专注 |
 | [查找与导航](./notes/search-and-navigation.md) | 折叠目录、复制章节链接、上下节跳转、查看上下文列表，跨粗体和链接查找，恢复筛选，用浏览器前进与后退回到章节 |
-| [长文续读](./scenarios/long-document.md) | 返回顶部和原处，跳转文末，在重复段落间核对续读位置 |
+| [长文续读](./scenarios/long-document.md) | 添加多枚书签、跨文档定位和修复书签，返回顶部和原处，跳转文末，在重复段落间核对续读位置 |
 | [表格复制](./notes/table-playground.md) | 复制整表、指定行列、Markdown、TSV 和 PNG，核对成功提示与挖空遮挡 |
 | [代码与数学公式](./notes/code-and-math.md) | 核对原码含答案提示，复制 LaTeX、Markdown、公式图片和含公式的段落 |
 | [Mermaid 图集](./notes/mermaid-gallery.md) | 缩放、平移、展开，复制图片和源码，下载 SVG 或 PNG，查看错误提示 |
 | [阅读笔记](./notes/reading-notes.md#下次从这里继续) | 从相对链接直达章节，返回欢迎页查看[本地图片](#文档之间也能连起来) |
 | [标注与复习](./notes/annotations-and-cloze.md) | 高亮、批注、筛选与隐藏，挖空自测、重练错项、重新关联原文 |
-| [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，只读预览差异 |
+| [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，预览差异，选择恢复范围，处理冲突、核对报告和撤销 |
 | [自动更新与多窗口](./notes/live-update.md) | 修改副本并保存，检查进度保存提示、续读位置、新文件和两个窗口的收藏状态 |
 | [快捷操作](./notes/shortcuts.md) | 用拼音查操作、用键盘搜索文档、执行命令和关闭弹窗 |
 

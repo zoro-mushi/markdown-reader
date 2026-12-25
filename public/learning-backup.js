@@ -1,10 +1,13 @@
+import { validBookmark } from './bookmarks.js';
+import { planRestore, commitRestore, undoRestore, undoKey } from './restore.js';
+
 const $ = selector => document.querySelector(selector);
 const format = 'moye-learning';
-const keys = /^moye_(?:(annotations|clozes):(.+)|(favorites|recent))$/;
-const label = { annotations: '标注', clozes: '挖空', favorites: '收藏', recent: '最近阅读' };
+const keys = /^moye_(?:(annotations|clozes|bookmarks):(.+)|(favorites|recent))$/;
+const label = { bookmarks: '书签', annotations: '标注', clozes: '挖空', favorites: '收藏', recent: '最近阅读' };
 
 function rowsOf(key, value) {
-  const match = keys.exec(key);
+  const match = typeof key === 'string' && keys.exec(key);
   if (!match) throw new Error('备份含无关存储项');
   const [, kind, doc, list] = match;
   const rows = Array.isArray(value) ? value : kind && value?.[kind];
@@ -16,6 +19,7 @@ function rowsOf(key, value) {
     if (kind && (typeof row.quote !== 'string' || !row.quote.trim() || row.quote.length > 5000)) {
       throw new Error('原文缺失或超长');
     }
+    if (kind === 'bookmarks' && (!Array.isArray(value) || !validBookmark(row))) throw new Error('书签格式无效');
     ids.add(id);
   }
   return { kind: kind || list, doc, rows };
@@ -26,7 +30,7 @@ function countsOf(data) {
   const counts = { annotations: 0, clozes: 0, favorites: 0, recent: 0 };
   for (const [key, value] of Object.entries(data)) {
     const { kind, rows } = rowsOf(key, value);
-    counts[kind] += rows.length;
+    counts[kind] = (counts[kind] || 0) + rows.length;
   }
   return counts;
 }
@@ -51,6 +55,9 @@ function canonical(value) {
 export function previewBackup(input, local, knownIds) {
   if (input?.format !== format || input.version !== 1) throw new Error('不支持的备份格式或版本');
   const counts = countsOf(input.data);
+  if (!input.counts || Object.keys(input.counts).some(k => !Object.hasOwn(counts, k) && !(k === 'bookmarks' && input.counts[k] === 0))) {
+    throw new Error('备份数量校验失败');
+  }
   const result = {};
   for (const [kind, count] of Object.entries(counts)) {
     if (input.counts?.[kind] !== count) throw new Error('备份数量校验失败');
@@ -90,21 +97,44 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function initBackup({ model, svgIcon }) {
+export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored }) {
   const dialog = $('#backup-dialog');
   const input = $('#backup-file');
   const result = $('#backup-result');
   const md = $('#backup-md');
   const json = $('#backup-json');
   let request = 0;
+  const flow = $('#restore-flow'), undo = $('#restore-undo');
+  function reset() {
+    request++;
+    flow.replaceChildren();
+    input.value = result.textContent = '';
+    try { undo.hidden = !localStorage.getItem(undoKey); }
+    catch { undo.hidden = true; }
+  }
+  undo.onclick = async () => {
+    if (!canRestore()) return;
+    let snapshot;
+    try { snapshot = localStorage.getItem(undoKey); }
+    catch { result.textContent = '无法读取撤销副本'; return; }
+    if (!await confirmInApp('恢复上次合并前的学习记录？如果这些记录又被修改，将停止撤销。', {
+      title: '撤销上次恢复', confirmText: '确认撤销'
+    })) return;
+    try {
+      if (snapshot !== localStorage.getItem(undoKey)) throw new Error('副本已变化，请重新核对。');
+      undoRestore(localStorage, rowsOf);
+      reset();
+      restored();
+      result.textContent = '已撤销恢复。';
+    } catch (error) { result.textContent = error.message; }
+  };
   for (const id of ['#backup-open', '#menu-backup']) {
     const button = $(id);
     button.prepend(svgIcon('copy'));
     button.onclick = () => {
       $('#doc-dialog').close();
       dialog.showModal();
-      input.value = result.textContent = '';
-      request++;
+      reset();
       md.disabled = json.disabled = true;
       $('#backup-counts').textContent = '';
       try {
@@ -130,6 +160,7 @@ export function initBackup({ model, svgIcon }) {
     } catch { result.textContent = '无法导出当前标注，请检查记录。'; }
   };
   input.onchange = async () => {
+    flow.replaceChildren();
     const ticket = ++request;
     const file = input.files[0];
     result.textContent = '';
@@ -138,12 +169,135 @@ export function initBackup({ model, svgIcon }) {
       if (file.size > 64 * 1024 * 1024) throw new Error('备份文件超过 64 MB');
       const data = JSON.parse(await file.text());
       if (ticket !== request) return;
-      const preview = previewBackup(data, backupFrom(localStorage), new Set(model.files.map(file => file.id)));
-      result.textContent = Object.entries(preview).map(([kind, v]) =>
-        label[kind] + '　新增 ' + v.added + ' · 重复 ' + v.duplicate + ' · 冲突 ' + v.conflict +
-        (v.missing ? '（其中未匹配文档 ' + v.missing + '）' : '')).join('\n') + '\n仅预览，未导入。';
+      const known = new Map(model.files.map(file => [file.id, file.relativePath]));
+      const local = backupFrom(localStorage);
+      const before = new Map();
+      for (const key of Object.keys(data?.data || {})) {
+        if (!keys.test(key)) throw new Error('备份含无关存储项');
+        const raw = localStorage.getItem(key);
+        if (JSON.stringify(raw === null ? undefined : JSON.parse(raw)) !== JSON.stringify(local.data[key])) {
+          throw new Error('学习数据已变化，请重新预览。');
+        }
+        before.set(key, raw);
+      }
+      previewBackup(data, local, known);
+      result.textContent = '仅预览，未导入。未匹配的文档将跳过。';
+      wizard({ data, local, known, before, ticket });
     } catch (error) {
       if (ticket === request) result.textContent = error instanceof SyntaxError ? 'JSON 格式错误，无法预览。' : error.message;
     }
   };
+
+  function wizard({ data, local, known, before, ticket }) {
+    const kinds = Object.keys(data.counts).filter(k => Object.hasOwn(label, k) && data.counts[k] > 0);
+    const selected = new Set(kinds.filter(k => k !== 'recent'));
+    const replacements = new Set();
+    const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+    const notice = result.textContent;
+    const node = (tag, text) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      return el;
+    };
+    function button(name, run, primary = false) {
+      const el = node('button', name);
+      el.onclick = run;
+      if (primary) el.className = 'primary';
+      flow.append(el);
+      return el;
+    }
+    function toggle(key, name, set, parent = flow) {
+      const el = node('label', name);
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = set.has(key);
+      check.onchange = () => check.checked ? set.add(key) : set.delete(key);
+      el.prepend(check);
+      parent.append(el);
+    }
+    function draw(step) {
+      if (ticket !== request) return;
+      const { changes, conflicts, report } = planRestore(data, local, known, selected, replacements, rowsOf, equal);
+      const rail = node('div', '');
+      rail.className = 'restore-stages';
+      ['选择范围', '核对差异', '备份确认', '恢复报告'].forEach((name, i) => {
+        const stage = node('span', name);
+        if (i === step) stage.setAttribute('aria-current', 'step');
+        rail.append(stage);
+      });
+      flow.replaceChildren(rail);
+      result.textContent = step ? '' : notice;
+      const table = document.createElement('table');
+      const header = table.createTHead().insertRow();
+      for (const title of step ? ['类型', '新增', '替换', '跳过'] : ['数据类型', '可新增', '重复', '冲突', '未匹配']) {
+        header.append(node('th', title));
+      }
+      const body = table.createTBody();
+      if (!step) {
+        const full = planRestore(data, local, known, new Set(kinds), replacements, rowsOf, equal);
+        for (const kind of kinds) {
+          const row = body.insertRow();
+          const v = full.report[kind];
+          toggle(kind, label[kind], selected, row.insertCell());
+          for (const value of [v.added, v.duplicate, v.conflict, v.missing]) row.insertCell().textContent = value;
+        }
+        if (!kinds.length) { result.textContent = '备份中没有学习记录。'; return; }
+        flow.append(table);
+        if (full.report.recent?.full) flow.append(node('p', '最近阅读已达容量，另跳过 ' + full.report.recent.full + ' 条。'));
+        button('核对差异', () => {
+          if (selected.size) draw(1);
+          else result.textContent = '请至少选择一类记录';
+        }, true);
+        return;
+      }
+      for (const [kind, v] of Object.entries(report)) {
+        const row = body.insertRow();
+        for (const value of [label[kind], v.added, v.replaced, v.duplicate + v.missing + v.conflict + v.full]) {
+          row.insertCell().textContent = value;
+        }
+      }
+      flow.append(table);
+      if (step === 1) flow.append(node('p', '跳过重复、未匹配、超限及保留本地的记录。勾选冲突项后，下一步将重新统计。'));
+      if (step === 3) {
+        input.value = '';
+        result.textContent = '已完成恢复。可撤销上次合并。';
+        undo.hidden = false;
+        button('完成', () => dialog.close(), true);
+        return;
+      }
+      if (step === 1) {
+        if (conflicts.length) flow.append(node('p', '冲突默认保留本地。勾选以下项目才会替换。'));
+        for (const entry of conflicts) {
+          const detail = row => [row.quote, row.note, row.color, row.hint, row.grade, row.name].filter(Boolean).join(' · ');
+          toggle(entry.token, '采用备份 · ' + label[entry.kind] + ' · ' + known.get(entry.doc) +
+            '\n本地　' + detail(entry.local) + '\n备份　' + detail(entry.incoming), replacements);
+        }
+        button('上一步', () => draw(0));
+        button('继续', () => draw(2), true);
+      } else {
+        flow.append(node('p', changes.length ? '写入前将备份涉及的存储项，替换上一次撤销副本。备份失败将停止导入。建议先导出全部 JSON。' : '没有需要写入的记录。'));
+        button('上一步', () => draw(1));
+        button('备份并恢复', async () => {
+          if (!canRestore()) return;
+          if (!await confirmInApp('确认将以上变更写入当前浏览器？原始 Markdown 不会改变。', {
+            title: '确认恢复学习记录', confirmText: '确认写入'
+          }) || ticket !== request || !dialog.open) return;
+          try {
+            const ids = new Set(model.files.map(f => f.id));
+            if (ids.size !== known.size || [...known.keys()].some(id => !ids.has(id))) throw new Error('文档库已变化，请重新预览。');
+            commitRestore(localStorage, changes, before);
+          } catch (error) {
+            result.textContent = '恢复已停止。' + error.message;
+            try { undo.hidden = !localStorage.getItem(undoKey); } catch { undo.hidden = true; }
+            result.scrollIntoView({ block: 'nearest' });
+            return;
+          }
+          restored();
+          draw(3);
+        }, true).disabled = !changes.length;
+      }
+      flow.scrollIntoView({ block: 'nearest' });
+    }
+    draw(0);
+  }
 }

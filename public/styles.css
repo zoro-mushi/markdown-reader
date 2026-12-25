@@ -37,7 +37,7 @@ dialog#annotation-dialog,dialog#cloze-dialog{width:min(560px,calc(100vw - 30px))
 
 /* Let the reading rail grow on wide displays without making the outline wider. */
 #document-view{width:min(100%,1040px);max-width:none;margin-left:auto;margin-right:auto}
-@media(min-width:1600px){#document-view{width:min(100%,72vw,1480px)}}
+@media(min-width:1600px){#document-view{width:min(100%,72vw)}}
 
 /* Headings can contain long URLs or code-like text; keep the outline vertical-only. */
 .outline{min-width:0;overflow:hidden}

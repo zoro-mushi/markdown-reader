@@ -1,3 +1,5 @@
+import { initScan } from './scan.js';
+import { initWorkspace } from './workspace.js';
 import { initNavigation } from './navigation.js';
 import { initImageViewer } from './image-viewer.js';
 import { copyFeedback, resetCopyFeedback } from './copy-feedback.js';
@@ -133,6 +135,7 @@ function element(tag, className, text) {
   return node;
 }
 const iconPaths = {
+  bookmark: ['M6 3h12v18l-6-4-6 4z'],
   star: ['M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z'],
   history: ['M3 4v6h6M3 10a9 9 0 1 1 1.5 7M12 7v5l4 2'],
   panel: ['M3 4h18v16H3zM9 4v16'],
@@ -176,7 +179,7 @@ function svgIcon(name, className = '') {
 const { capturePosition, restorePosition } = readingPosition(article, pane, model);
 const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowserPreference, capturePosition, restorePosition);
 const tabPositions = new Map();
-const { renderLibrary, ensureDocumentVisible } = initTree({
+const { renderLibrary, ensureDocumentVisible, selectFile } = initTree({
   model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder,
   treeStar: id => tools.favorites.star(id, true)
 });
@@ -204,7 +207,18 @@ const tools = initReaderTools({
 $('#formula-copy [data-format=latex]').prepend(svgIcon('copy'));
 $('#formula-options').replaceChildren(svgIcon('chevron'));
 initFormulaCopy(article, pane, toast);
-initBackup({ model, svgIcon });
+initBackup({
+  model, svgIcon, confirmInApp, canRestore: () => !model.loading && readingPanel.canLeave(),
+  restored() {
+    tools.favorites.reload();
+    if (model.current) {
+      loadReadingRecords(model.current.id);
+      readingPanel.reset();
+      renderReadingDecorations();
+      updateProgress();
+    }
+  }
+});
 
 function applyPreferences() {
   const { mode, accent, fontSize } = model.preferences;
@@ -216,6 +230,7 @@ function applyPreferences() {
   if (article.dataset.diagramMode && article.dataset.diagramMode !== effectiveMode) refreshDiagramTheme();
   document.documentElement.dataset.accent = accent;
   document.documentElement.style.setProperty('--body-size', `${fontSize}px`);
+  workspace.syncType();
   $('#font-size').value = fontSize;
   $('#font-label').textContent = `${fontSize} px`;
   document.querySelectorAll('#mode-choices button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
@@ -229,7 +244,7 @@ function updatePreferences(values) {
   clearTimeout(preferenceTimer);
   preferenceTimer = setTimeout(async () => {
     try { await api('preferences', model.preferences); $('#appearance-error').textContent = ''; }
-    catch (error) { $('#appearance-error').textContent = `保存失败：${error.message}`; }
+    catch (error) { $('#appearance-error').textContent = '保存失败：' + error.message; toast('外观保存失败：' + error.message); }
   }, 150);
 }
 systemTheme.addEventListener('change', applyPreferences);
@@ -514,7 +529,12 @@ function renderReadingDecorations() {
   readingPanel.refresh();
   if (searchWasOpen && !model.loading) searchDocument(previous);
 }
+const workspace = initWorkspace({
+  model, article, pane, svgIcon, toast, confirmInApp, capturePosition, restorePosition, updateProgress,
+  openDocument, updatePreferences, panel: () => readingPanel
+});
 const readingPanel = initReadingPanel({
+  workspace,
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results: chapters.results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
@@ -801,8 +821,8 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     document.title = `${data.title} · 鎏页`;
     chapters.render(data.headings);
     prepareImages();
-    ensureDocumentVisible(id);
-    renderLibrary();
+    workspace.indexDocument();
+    selectFile(id);
     document.body.classList.remove('library-mobile');
     if (!refresh && !fromHistory) rememberDocument(id, hash);
     restorePosition(position || data.progress);
@@ -972,6 +992,7 @@ $('#toggle-library').addEventListener('click', () => {
   refreshSidebarWidths();
   if (position) restorePosition(position);
 });
+const scan = initScan({ model, api, svgIcon, applyLibrary, canLeave: readingPanel.canLeave });
 let libraryVersion = '';
 async function refreshLibrary() {
   const data = await api('library');
@@ -987,8 +1008,14 @@ function applyLibrary(data) {
     model.hiddenFiles = data.hiddenFiles;
     if ($('#hidden-dialog').open) renderHiddenDialog();
   }
-  if (key !== model.libraryKey) { model.libraryKey = key; renderLibrary(); tools.refreshTabs(); tools.favorites.sync(); }
-  $('#library-warning').textContent = data.warnings.join('；');
+  if (key !== model.libraryKey) {
+    model.libraryKey = key;
+    renderLibrary();
+    tools.refreshTabs();
+    tools.favorites.sync();
+    workspace.refresh();
+  }
+  scan.update(data);
 }
 async function refreshCurrent() {
   disconnected = false;
@@ -1034,6 +1061,7 @@ async function boot() {
     });
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
     applyPreferences();
+    scan.update(data);
     renderLibrary();
     const last = model.files.some(file => file.id === data.lastDocument) ? data.lastDocument : tools.firstTab();
     const id = new URLSearchParams(location.search).get('doc') || last;
