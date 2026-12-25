@@ -41,7 +41,8 @@ function parseConfigArgs(argv) {
     force: false,
     port: undefined,
     dataDir: undefined,
-    openMode: undefined
+    openMode: undefined,
+    editor: undefined
   };
   const readValue = (i, token, flag) => {
     const eq = token.indexOf('=');
@@ -67,12 +68,21 @@ function parseConfigArgs(argv) {
       const { value, next } = readValue(i, token, '--open-mode');
       options.openMode = value;
       i = next;
+    } else if (token === '--editor' || token.startsWith('--editor=')) {
+      const { value, next } = readValue(i, token, '--editor');
+      options.editor = value;
+      i = next;
     } else {
       throw new Error(`未知参数：${token}`);
     }
   }
   if (!options.init) options.show = true;
   return options;
+}
+
+function formatEditorSummary(editor, editorSource) {
+  if (!editor?.enabled) return '未启用';
+  return `${editor.label}（${editor.supportsLine ? '支持行号直达' : '仅文档级打开'}，来源：${editorSource}）`;
 }
 
 function printHelp() {
@@ -93,6 +103,7 @@ function printHelp() {
     '  --port <端口>               指定端口（默认 4318）',
     '  --data-dir <目录>           指定外部数据目录',
     '  --config <文件>             指定配置文件路径',
+    '  --editor <预设|路径|none>   启用或关闭外部编辑器联动（如 vscode、cursor）',
     '  --add-root <目录>           启动或复用时注册文档文件夹（可重复）',
     '  --examples                  启动内置示例库'
   ].join('\n'));
@@ -100,6 +111,7 @@ function printHelp() {
 
 function formatStatus(config, health) {
   const address = `http://127.0.0.1:${config.port}`;
+  const editorLine = `外部编辑器：${formatEditorSummary(config.editor, config.editorSource)}`;
   if (health) {
     console.log([
       `状态：运行中`,
@@ -107,6 +119,7 @@ function formatStatus(config, health) {
       `PID：${health.pid}`,
       `版本：${health.version}`,
       `数据目录：${health.dataDir}`,
+      editorLine,
       ...(config.configPath ? [`配置文件：${config.configPath}`] : [])
     ].join('\n'));
     return;
@@ -116,6 +129,7 @@ function formatStatus(config, health) {
     `默认地址：${address}`,
     `数据目录：${config.dataDir}（来源：${config.dataDirSource}）`,
     `打开模式：${config.openMode}`,
+    editorLine,
     ...(config.configPath ? [`配置文件：${config.configPath}`] : [])
   ].join('\n'));
 }
@@ -271,6 +285,7 @@ async function handleConfig(restArgs) {
       port: options.port,
       dataDir: options.dataDir,
       openMode: options.openMode,
+      editor: options.editor,
       force: options.force
     });
     console.log(`已创建配置文件：${created.path}`);
@@ -283,6 +298,13 @@ async function handleConfig(restArgs) {
     dataDir: config.dataDir,
     dataDirSource: config.dataDirSource,
     openMode: config.openMode,
+    editor: {
+      enabled: Boolean(config.editor?.enabled),
+      label: config.editor?.enabled ? config.editor.label : '',
+      supportsLine: Boolean(config.editor?.enabled && config.editor.supportsLine),
+      source: config.editorSource
+    },
+    editorSummary: `外部编辑器：${formatEditorSummary(config.editor, config.editorSource)}`,
     configPath: config.configPath,
     defaultUserConfigPath: defaultConfigPath(),
     portableConfigPath: path.join(appDir, 'reader.config.json')

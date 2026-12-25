@@ -6,7 +6,8 @@ const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService,
+  externalEditor
 }) {
   const body = document.body;
   const dialog = $('#doc-dialog');
@@ -14,7 +15,7 @@ export function initReaderTools({
   const focus = $('#focus-mode');
   const picker = $('#pick-folder');
   const tabs = initTabs({ model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
-  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService });
+  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService, externalEditor });
   const icons = {
     'saved-docs': 'star', 'recent-docs': 'history', 'quick-reveal': 'folderOpen', 'quick-copy': 'copy',
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',
@@ -32,11 +33,28 @@ export function initReaderTools({
   function readIds(key) {
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
-  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
+  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument, externalEditor });
   $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
+  $('#quick-edit').onclick = () => externalEditor?.open({ id: model.current?.id, line: externalEditor.viewportLine() });
+  $('#open-editor').onclick = async () => {
+    const ok = await externalEditor?.open({ id: model.current?.id, line: externalEditor.viewportLine() });
+    if (ok) dialog.close();
+  };
   $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
     () => navigator.clipboard.writeText(model.current.path), toast, '复制失败，请打开文档信息手动复制路径');
+
+  function syncEditorButtons() {
+    const enabled = Boolean(model.editor?.enabled && model.current);
+    const label = model.editor?.label ? `在 ${model.editor.label} 中打开` : '在外部编辑器中打开';
+    for (const selector of ['#quick-edit', '#open-editor']) {
+      const button = $(selector);
+      if (!button) continue;
+      button.hidden = !enabled;
+      button.replaceChildren(svgIcon('edit'), label);
+      button.title = model.editor?.supportsLine ? `${label}（跳转到当前位置）` : label;
+    }
+  }
 
   let headings = [];
   function headingAt(limit) {
@@ -53,6 +71,7 @@ export function initReaderTools({
     for (const button of [focus, $('#doc-menu'), $('#breadcrumb'), $('#locate')]) button.disabled = !doc;
     headings = doc ? [...$('#article').querySelectorAll('h1,h2,h3,h4,h5,h6')] : [];
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
+    syncEditorButtons();
     favorites.sync();
     if (doc && record) {
       const recent = [doc.id, ...readIds('moye_recent').filter(id => id !== doc.id)].slice(0, 30);
@@ -186,11 +205,11 @@ export function initReaderTools({
     if (active?.isConnected && active.dataset.anchor === heading?.id) return;
     active?.classList.remove('active');
     const toc = $('#toc');
-    active = heading && [...toc.children].find(link => link.dataset.anchor === heading.id);
+    active = heading && [...toc.querySelectorAll('a[data-anchor]')].find(link => link.dataset.anchor === heading.id);
     if (active) {
       active.classList.add('active');
       if (toc.clientHeight) active.scrollIntoView({ block: 'nearest' });
     }
   }
-  return { sync, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
+  return { sync, syncEditorButtons, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

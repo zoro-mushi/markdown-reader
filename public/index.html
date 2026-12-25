@@ -103,6 +103,7 @@
         <div id="outline-contents"><nav id="toc"></nav>
         <div id="file-tools" hidden>
           <button id="star-file" aria-pressed="false">收藏文档</button>
+          <button id="quick-edit" type="button" hidden>在外部编辑器中打开</button>
           <button id="quick-reveal">在资源管理器中显示</button>
           <button id="quick-copy">复制文件路径</button>
         </div><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></div>
@@ -164,6 +165,7 @@
     <p id="doc-path"></p><p id="doc-stats"></p>
     <button id="menu-star">收藏文档</button>
     <button id="menu-locate">定位当前文档</button>
+    <button id="open-editor" type="button" hidden>在外部编辑器中打开</button>
     <button id="reveal-file">在资源管理器中显示</button>
     <button id="copy-path">复制完整路径</button>
     <button id="copy-relative">复制相对路径</button>
@@ -175,7 +177,7 @@
   <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-error" class="error" role="alert"></p></dialog>
   <dialog id="hidden-dialog"><div class="dialog-heading"><h2>已隐藏的文档</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>这些文档已从左侧列表中隐藏，本地原文件完好无损。点击可恢复展示。</p><div id="hidden-list" class="hidden-list"></div><div class="dialog-actions"><button id="restore-all-hidden" class="primary">全部恢复展示</button></div></dialog>
   <dialog id="confirm-dialog"><div class="dialog-heading"><h2 id="confirm-title">确认操作</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" type="button">取消</button><button id="confirm-accept" class="primary" type="button">确定</button></div></dialog>
- <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><button id="repair-preview">预览关联</button><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>
+ <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><button id="repair-preview">预览关联</button><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button><span id="selection-edit-divider" class="selection-toolbar-divider" aria-hidden="true" hidden></span><button type="button" id="selection-edit" data-selection-action="edit" hidden>外部编辑</button></div>
   <div id="formula-copy" role="group" aria-label="复制公式" hidden>
     <button type="button" data-format="latex">复制 LaTeX</button>
     <button type="button" id="formula-options" aria-label="更多复制格式" aria-expanded="false" aria-controls="formula-formats">⌄</button>

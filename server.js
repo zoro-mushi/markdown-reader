@@ -1,4 +1,4 @@
-import { canPickFolder, openReaderUrl, pickFolder, revealDocument } from './lib/desktop.js';
+import { canPickFolder, openInExternalEditor, openReaderUrl, pickFolder, revealDocument } from './lib/desktop.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { Library, isInside } from './lib/library.js';
-import { resolveRuntimeConfig } from './lib/config.js';
+import { normalizeEditorConfig, resolveRuntimeConfig } from './lib/config.js';
 
 const base = path.dirname(fileURLToPath(import.meta.url));
 const pkgVersion = (() => {
@@ -19,9 +19,14 @@ export async function createReader({
   dataDir = path.join(base, '.reader-data'),
   allowShutdown = false,
   onShutdown = null,
-  examples = false
+  examples = false,
+  editor = null,
+  editorOptions = undefined
 } = {}) {
   const library = await new Library(dataDir).init();
+  const editorConfig = editor && typeof editor === 'object' && typeof editor.enabled === 'boolean'
+    ? editor
+    : normalizeEditorConfig(editor);
   let picking = false;
   let shuttingDown = false;
   const token = randomBytes(24).toString('hex');
@@ -65,6 +70,10 @@ export async function createReader({
           try { return send(res, 200, { path: await pickFolder() }); }
           finally { picking = false; }
         }
+        if (url.pathname === '/api/system/open-editor') {
+          if (!editorConfig.enabled) return send(res, 403, { error: '当前未配置外部编辑器' });
+          return send(res, 200, await openInExternalEditor(library, editorConfig, body, editorOptions));
+        }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
         else if (url.pathname === '/api/roots') await library.addRoot(body.path);
         else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
@@ -83,6 +92,7 @@ export async function createReader({
           pid: process.pid,
           port: server.address().port,
           examples: Boolean(examples),
+          editorEnabled: Boolean(editorConfig.enabled),
           dataDir: library.dataDir
         });
       }
@@ -92,6 +102,11 @@ export async function createReader({
           version: pkgVersion,
           canPickFolder,
           canShutdown: Boolean(allowShutdown),
+          editor: {
+            enabled: Boolean(editorConfig.enabled),
+            label: editorConfig.enabled ? editorConfig.label : '',
+            supportsLine: Boolean(editorConfig.enabled && editorConfig.supportsLine)
+          },
           preferences: library.state.preferences,
           lastDocument: library.state.lastDocument,
           ...library.snapshot()
@@ -117,7 +132,7 @@ export async function createReader({
       const resolved = path.resolve(root, decodeURIComponent(relative));
       if (!isInside(root, resolved)) return send(res, 403, { error: '路径不可访问' });
       await file(res, resolved);
-    } catch (error) { send(res, error.code === 'ENOENT' ? 404 : 400, { error: error.code === 'ENOENT' ? '文件不存在或已移动' : error.message }); }
+    } catch (error) { send(res, error.statusCode || (error.code === 'ENOENT' ? 404 : 400), { error: error.code === 'ENOENT' ? '文件不存在或已移动' : error.message }); }
   });
   return { server, library, token };
 }
@@ -190,6 +205,7 @@ function printHelp() {
     '  --port <端口>        指定监听端口（默认 4318，示例模式 4328）',
     '  --data-dir <目录>    指定外部数据目录',
     '  --config <文件>      指定配置文件路径',
+    '  --editor <预设|路径|none>  启用或关闭外部编辑器联动（如 vscode、cursor）',
     '  --add-root <目录>    启动时注册 Markdown 文件夹（可重复）',
     '  --examples           启动内置示例库（需包含 examples/ 目录）',
     '  -h, --help           显示此帮助信息'
@@ -233,7 +249,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         dataDir: config.dataDir,
         allowShutdown: true,
         onShutdown: gracefulShutdown,
-        examples: config.examples
+        examples: config.examples,
+        editor: config.editor
       });
       serverRef = server;
       libraryRef = library;

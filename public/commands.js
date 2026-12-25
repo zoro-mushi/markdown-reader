@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-export function initCommands({ model, openDocument, openLibrary, reopen, jump, shutdownService }) {
+export function initCommands({ model, openDocument, openLibrary, reopen, jump, shutdownService, externalEditor }) {
   const dialog = $('#command-dialog');
   const input = $('#command-query');
   const list = $('#command-list');
@@ -34,6 +34,14 @@ export function initCommands({ model, openDocument, openLibrary, reopen, jump, s
       add('停止本地阅读器服务', shutdownService, '关闭后台服务进程');
     }
     if (model.current) {
+      if (model.editor?.enabled && externalEditor) {
+        const line = externalEditor.viewportLine();
+        if (model.editor.supportsLine) {
+          add(`在 ${model.editor.label} 中编辑当前位置`, () => externalEditor.open({ id: model.current.id, line }), `第 ${line} 行`);
+        } else {
+          add(`在 ${model.editor.label} 中打开当前文档`, () => externalEditor.open({ id: model.current.id }));
+        }
+      }
       add('恢复误关标签', reopen);
       if (!model.review.active) {
         add('返回顶部', jump.top);

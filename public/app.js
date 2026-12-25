@@ -11,6 +11,7 @@ import { createReadingStore } from './reading-store.js';
 import { initFormulaCopy, formulaMarkdown } from './formula-copy.js';
 import { initReaderTools } from './reader-tools.js';
 import { initSidebarWidths } from './sidebar-widths.js';
+import { createExternalEditorClient } from './external-editor.js';
 
 const $ = selector => document.querySelector(selector);
 const pane = $('#reading-pane');
@@ -50,6 +51,7 @@ const model = {
   roots: [],
   hiddenFiles: [],
   canShutdown: false,
+  editor: { enabled: false, label: '', supportsLine: false },
   current: null,
   preferences: { mode: 'light', accent: 'blue', fontSize: 18 },
   loading: false,
@@ -153,6 +155,7 @@ const iconPaths = {
   sliders: ['M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z'],
   book: ['M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
   chevron: ['M6 9l6 6 6-6'],
+  edit: ['M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z'],
   folderClosed: ['M3.5 5.5h6l2 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1.5 1.5 0 0 1 1.5-1.5Z'],
   folderOpen: ['M3 7.5h6l2 2h9.4a1 1 0 0 1 .96 1.29l-2.2 7.2H3.4a1.4 1.4 0 0 1-1.34-1.82L3 7.5Z'],
   file: ['M6 3.5h8l4 4v13H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z', 'M14 3.5v4h4']
@@ -180,8 +183,13 @@ const { renderLibrary, ensureDocumentVisible } = initTree({
 });
 const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
 const jump = initReadingJump({ model, pane, capturePosition, restorePosition, svgIcon });
+const externalEditor = createExternalEditorClient({
+  model, api, toast, article, pane,
+  getReadingEntries: block => readingEntries(block),
+  getReadingOffset: (entries, container, offset, edge) => readingOffset(entries, container, offset, edge)
+});
 const tools = initReaderTools({
-  jump,
+  jump, externalEditor,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress,
   shutdownService: async () => {
@@ -513,7 +521,9 @@ function renderReadingDecorations() {
 const readingPanel = initReadingPanel({
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind,
-  createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
+  createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar,
+  externalEditor,
+  onFinishEdit: () => { if (model.current) refreshCurrent(); }
 });
 document.addEventListener('reader-navigate', event => {
   if (!readingPanel.canLeave()) event.preventDefault();
@@ -542,7 +552,25 @@ function captureSelection() {
   const range = selection.getRangeAt(0);
   const anchor = selectionAnchor(range);
   if (!anchor) { hideSelectionToolbar(); return; }
+  const location = externalEditor.resolveRange(range);
+  if (location) {
+    anchor.line = location.line;
+    anchor.column = location.column;
+  }
   model.pendingSelection = anchor;
+  const editButton = $('#selection-edit');
+  const editDivider = $('#selection-edit-divider');
+  const showEdit = Boolean(model.editor?.enabled && !model.review.active && !document.body.classList.contains('repairing'));
+  if (editButton && editDivider) {
+    editButton.hidden = editDivider.hidden = !showEdit;
+    if (showEdit) {
+      const tip = model.editor.supportsLine
+        ? `在 ${model.editor.label} 中跳转到此行${location?.line ? `（第 ${location.line} 行）` : ''}`
+        : `在 ${model.editor.label} 中打开此文档`;
+      editButton.title = tip;
+      editButton.setAttribute('aria-label', tip);
+    }
+  }
   const toolbar = $('#selection-toolbar');
   toolbar.hidden = false;
   const rect = range.getBoundingClientRect();
@@ -737,13 +765,33 @@ function goToAnchor(anchor, record = false) {
 }
 function renderToc(headings) {
   $('#toc').replaceChildren();
+  const showEdit = Boolean(model.editor?.enabled);
   for (const heading of headings) {
     const link = element('a', '', heading.text);
     link.href = `#${encodeURIComponent(heading.id)}`;
     link.dataset.level = heading.level;
     link.dataset.anchor = heading.id;
     link.addEventListener('click', event => { event.preventDefault(); goToAnchor(heading.id, true); });
-    $('#toc').append(link);
+    if (showEdit && Number.isInteger(heading.line)) {
+      const row = element('div', 'toc-row');
+      const editBtn = element('button', 'toc-edit-btn');
+      editBtn.type = 'button';
+      const tip = model.editor.supportsLine
+        ? `在 ${model.editor.label} 中编辑此章节（第 ${heading.line} 行）`
+        : `在 ${model.editor.label} 中打开此文档`;
+      editBtn.title = tip;
+      editBtn.setAttribute('aria-label', `在 ${model.editor.label} 中编辑《${heading.text}》`);
+      editBtn.append(svgIcon('edit'));
+      editBtn.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        externalEditor.open({ id: model.current?.id, line: heading.line });
+      });
+      row.append(link, editBtn);
+      $('#toc').append(row);
+    } else {
+      $('#toc').append(link);
+    }
   }
   if (!headings.length) $('#toc').append(element('p', 'library-empty', '本篇没有章节标题'));
 }
@@ -927,6 +975,14 @@ selectionToolbar.querySelector('[data-selection-action="cloze"]').addEventListen
   hideSelectionToolbar(false);
   readingPanel.edit('clozes', null, anchor);
 });
+selectionToolbar.querySelector('[data-selection-action="edit"]').addEventListener('click', () => {
+  if (!model.pendingSelection || !model.current?.id) return;
+  const { line, column } = model.pendingSelection;
+  const docId = model.current.id;
+  hideSelectionToolbar();
+  clearBrowserSelection();
+  externalEditor.open({ id: docId, line, column });
+});
 article.addEventListener('mouseup', () => queueSelectionCapture());
 article.addEventListener('keyup', () => queueSelectionCapture());
 article.addEventListener('touchend', () => queueSelectionCapture(140), { passive: true });
@@ -966,6 +1022,14 @@ $('#toggle-library').addEventListener('click', () => {
   if (position) restorePosition(position);
 });
 let libraryVersion = '';
+let pollTimer = null;
+let polling = false;
+let pollQueued = false;
+let lastPollAt = 0;
+function schedulePoll(delay = 2000) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => poll(), delay);
+}
 async function refreshLibrary() {
   const data = await api('library');
   libraryVersion = '';
@@ -992,15 +1056,43 @@ async function refreshCurrent() {
       connectionStatus();
     } else if (!saving.has(id)) writePosition(position);
   }
-  if (model.current && !model.loading && !isSelectionEditorOpen()) {
+  if (model.current && !model.loading) {
     const latest = model.files.find(file => file.id === model.current.id);
-    if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
+    const changed = !latest || latest.revision !== model.current.revision || latest.path !== model.current.path;
+    if (changed) {
+      if (isSelectionEditorOpen()) {
+        $('#document-update').textContent = '源文件已变更，完成当前标记编辑后自动同步';
+      } else {
+        await openDocument(model.current.id, { refresh: true });
+      }
+    }
   }
 }
+function normalizeClientEditor(editor) {
+  return editor && editor.enabled
+    ? { enabled: true, label: String(editor.label || '外部编辑器'), supportsLine: Boolean(editor.supportsLine) }
+    : { enabled: false, label: '', supportsLine: false };
+}
+function triggerForegroundPoll() {
+  if (document.hidden || !model.token) return;
+  if (Date.now() - lastPollAt < 800) return;
+  if (polling) { pollQueued = true; return; }
+  clearTimeout(pollTimer);
+  poll();
+}
 async function poll() {
+  if (polling) return;
+  polling = true;
+  clearTimeout(pollTimer);
   try {
     if (!document.hidden) {
-      if (disconnected) model.token = (await api('bootstrap')).token;
+      lastPollAt = Date.now();
+      if (disconnected) {
+        const bootData = await api('bootstrap');
+        model.token = bootData.token;
+        model.editor = normalizeClientEditor(bootData.editor);
+        tools.syncEditorButtons();
+      }
       const params = new URLSearchParams({ poll: '1', doc: model.current?.id || '', since: libraryVersion });
       const revision = visibilityRevision;
       const data = await api('library?' + params);
@@ -1011,8 +1103,20 @@ async function poll() {
     }
   }
   catch { disconnected = true; connectionStatus(); }
-  finally { setTimeout(poll, 2000); }
+  finally {
+    polling = false;
+    if (pollQueued && !document.hidden) {
+      pollQueued = false;
+      schedulePoll(0);
+    } else {
+      schedulePoll(2000);
+    }
+  }
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) triggerForegroundPoll();
+});
+window.addEventListener('focus', triggerForegroundPoll);
 async function boot() {
   try {
     const data = await api('bootstrap');
@@ -1023,8 +1127,10 @@ async function boot() {
       roots: data.roots,
       hiddenFiles: data.hiddenFiles || [],
       canShutdown: Boolean(data.canShutdown),
+      editor: normalizeClientEditor(data.editor),
       preferences: data.preferences
     });
+    tools.syncEditorButtons();
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
     applyPreferences();
     renderLibrary();

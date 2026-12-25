@@ -7,7 +7,8 @@ const isMistake = record => ['uncertain', 'forgotten'].includes(record.grade);
 export function initReadingPanel({
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind,
-  createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
+  createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar,
+  externalEditor, onFinishEdit
 }) {
   const body = document.body;
   const side = $('#outline');
@@ -98,9 +99,11 @@ export function initReadingPanel({
     return false;
   }
   function finishEdit() {
+    const wasEditing = Boolean(editor);
     editor = null;
     $('#annotation-form').hidden = $('#cloze-form').hidden = true;
     container.classList.remove('editing');
+    if (wasEditing) onFinishEdit?.();
   }
   function edit(kind, record, anchor) {
     if (!model.current || model.review.active || !canLeave()) return;
@@ -220,6 +223,9 @@ export function initReadingPanel({
         }
       }
       if (!record.__resolved) actions.append(button('重新关联原文', () => beginRepair(kind, record)));
+      if (model.editor?.enabled && externalEditor && record.__resolved) {
+        actions.append(button('外部编辑', () => externalEditor.openForRecord(record.id)));
+      }
       actions.append(button(note ? '编辑' : '编辑提示', () => edit(kind, record)), button('删除', () => remove(kind, record)));
     }
     item.append(actions);

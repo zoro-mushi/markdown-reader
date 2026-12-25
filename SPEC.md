@@ -12,6 +12,7 @@
 - 专注模式临时收起两侧导航和标签栏，保留章节与进度。退出时恢复原有侧栏偏好。文档定位可临时清空搜索条件并提供恢复操作，不自动取消隐藏。
 - 统计来自 Markdown 解析后的正文和行内代码，标题计入，代码块与图片单独统计，公式和 Mermaid 源码不计入字数。预计时间按 350 字/分钟向上取整。
 - Windows 的文件夹选择只回填路径，注册仍走原有目录校验。文件定位仅接受已登记文档 ID，重新校验真实路径后交给系统。两个操作复用本地 POST 请求校验，不改写源文件。
+- 可选外部编辑器联动默认关闭，仅通过 CLI `--editor`、环境变量 `READER_EDITOR` 或外部配置文件 `editor` 字段启用（Web 界面不提供命令写入入口）。`GET /api/bootstrap` 仅下发脱敏 `{ enabled, label, supportsLine }`，`POST /api/system/open-editor` 校验已登记文档 ID、真实路径与行列号后以 `shell: false` 启动，不改写源文件。`lib/markdown.js` 补偿 BOM 与 YAML Front Matter 偏移输出 1-based 行号与 `headings[].line`，支持全局入口、选中文本浮动栏、目录项与批注/挖空卡片联动；切回页面时按 800 ms 节流即时轮询，侧栏编辑期间源文件变更仅提示并保留草稿。
 
 ## 高频阅读操作
 
@@ -94,7 +95,7 @@ Node.js 22 自带 HTTP/文件 API，markdown-it 解析，浏览器原生 JS/CSS�
 
 ## 启动、外部配置与离线打包
 
-- `lib/config.js` 按 `CLI > 环境变量 > reader.config.json > 用户级 config.json > 默认值` 解析 `port`、`dataDir`、`openMode`；未显式配置且存在旧版 `.reader-data/state.json` 时继续沿用旧目录，否则默认使用系统用户数据目录，实现代码与数据分离。
+- `lib/config.js` 按 `CLI > 环境变量 > reader.config.json > 用户级 config.json > 默认值` 解析 `port`、`dataDir`、`openMode`、`editor`；未显式配置且存在旧版 `.reader-data/state.json` 时继续沿用旧目录，否则默认使用系统用户数据目录，实现代码与数据分离。
 - 服务提供受同源校验保护的 `GET /api/health` 与默认关闭、仅 CLI 启动时开启且受 `X-Reader-Token` 校验的 `POST /api/system/shutdown`。`runtime-<port>.json` 以原子替换与受限权限（POSIX `0o600`）写入数据目录，仅在进程退出且 PID 匹配时移除。
 - `scripts/launcher.mjs` 实现单实例复用、后台静默启动、优雅停服与配置查看/初始化；`scripts/shortcut.mjs` 支持 Windows `.lnk`、Linux `.desktop` 和 macOS `.app`（默认优先浏览器 `--app` 模式，缺失时回退默认浏览器）。
 - `scripts/pack.mjs` 与 `lib/zip.js` 基于白名单和隐私黑名单断言生成 `code` / `deps` / `full` 包并写入 `BUILD_INFO.json`；精简打包依赖时自动校核 `mermaid.esm.min.mjs` 及其 chunk 的相对导入闭包，确保离线可运行。
