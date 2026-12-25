@@ -46,7 +46,7 @@ flowchart LR
 | [标注与复习](./notes/annotations-and-cloze.md) | 高亮、批注、筛选与隐藏，挖空自测、重练错项、重新关联原文 |
 | [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，只读预览差异 |
 | [自动更新与多窗口](./notes/live-update.md) | 修改副本并保存，检查进度保存提示、续读位置、新文件和两个窗口的收藏状态 |
-| [快捷操作](./notes/shortcuts.md) | 用键盘搜索文档、执行命令和关闭弹窗 |
+| [快捷操作](./notes/shortcuts.md) | 用键盘搜索文档、执行命令和关闭弹窗，了解可选的外部编辑器行号直达 |
 
 ## 一份源文件，就够了
 

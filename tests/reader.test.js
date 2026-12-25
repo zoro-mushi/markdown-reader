@@ -252,3 +252,66 @@ test('Visibility changes merge across pages and stay private until committed', a
   assert.equal(restored.state.progress[a].ratio, 0.5);
   assert.equal(restored.state.lastDocument, b);
 });
+
+test('Markdown maps 1-based source lines accurately across BOM, LF/CRLF front matter, tables, code, Mermaid and math', () => {
+  const source = [
+    '\uFEFF---',
+    'title: 行号测试',
+    'author: tester',
+    '---',
+    '# 一级标题',
+    '',
+    '第一段第一行',
+    '第一段第二行',
+    '',
+    '| 列1 | 列2 |',
+    '| --- | --- |',
+    '| 甲 | 乙 |',
+    '| 丙 | 丁 |',
+    '',
+    '> 引用内容',
+    '',
+    '---',
+    '',
+    '- 列表项一',
+    '',
+    '```js',
+    'const a = 1;',
+    'const b = 2;',
+    '```',
+    '',
+    '    indented()',
+    '',
+    '```mermaid',
+    'graph LR',
+    'A-->B',
+    '```',
+    '',
+    '## 二级标题',
+    '',
+    '$$',
+    'x^2',
+    '$$'
+  ].join('\r\n');
+  const output = renderMarkdown(source, 'fallback');
+  assert.equal(output.headings[0].line, 5);
+  assert.equal(output.headings[1].line, 33);
+  assert.match(output.html, /<h1 id="md-一级标题" data-block="h-0" data-line="5">/);
+  assert.match(output.html, /<p data-block="0" data-line="7" data-line-end="8">/);
+  assert.match(output.html, /<tr data-line="10">/);
+  assert.match(output.html, /<tr data-line="12">/);
+  assert.match(output.html, /<tr data-line="13">/);
+  assert.match(output.html, /<blockquote data-line="15" data-line-end="15">/);
+  assert.match(output.html, /<hr data-line="17" data-line-end="17">/);
+  assert.match(output.html, /<li data-block="3" data-line="19" data-line-end="20">/);
+  assert.match(output.html, /class="code-block" data-block="c-0" data-line="21" data-line-end="24" data-code-offset="1"/);
+  assert.match(output.html, /<pre data-line="26" data-line-end="26" data-code-offset="0"><code>indented\(\)/);
+  assert.match(output.html, /<figure class="diagram" data-diagram-state="pending" data-line="28">/);
+  assert.doesNotMatch(output.html, /class="diagram"[^>]*data-block/);
+  assert.match(output.html, /data-block="m-0"(?: data-line="35" data-line-end="37")?/);
+  assert.doesNotMatch(output.html, /data-line="NaN"/);
+
+  const plain = renderMarkdown('# 标题\n\n段落', 'plain');
+  assert.equal(plain.headings[0].line, 1);
+  assert.match(plain.html, /<p data-block="0" data-line="3" data-line-end="3">/);
+});

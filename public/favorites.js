@@ -8,7 +8,7 @@ export function parseFavorites(raw) {
   return new Set(ids);
 }
 
-export function initFavorites({ model, svgIcon, toast, api, locate, openDocument }) {
+export function initFavorites({ model, svgIcon, toast, api, locate, openDocument, externalEditor }) {
   const dialog = $('#quick-dialog');
   const list = $('#quick-list');
   const query = $('#saved-query');
@@ -92,6 +92,15 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     button.after(menu);
     const actions = [
       ['locate', '定位文档', () => { dialog.close(); locate(file); }],
+      ...(model.editor?.enabled && externalEditor
+        ? [['edit', `在 ${model.editor.label} 中打开`, () => {
+          const params = file.id === model.current?.id
+            ? { id: file.id, line: externalEditor.viewportLine() }
+            : { id: file.id };
+          dialog.close();
+          return externalEditor.open(params);
+        }]]
+        : []),
       ['folderOpen', '打开所在文件夹', () => api('system/reveal-document', { id: file.id })],
       ['copy', '复制路径', item => copyFeedback(item, '路径',
         () => navigator.clipboard.writeText(file.path), toast, '复制失败，请允许剪贴板写入后重试')]

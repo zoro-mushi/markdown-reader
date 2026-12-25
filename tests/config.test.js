@@ -9,6 +9,7 @@ import {
   defaultExternalDataDir,
   initUserConfig,
   loadConfigFile,
+  normalizeEditorConfig,
   parseCliArgs,
   resolveRuntimeConfig
 } from '../lib/config.js';
@@ -179,4 +180,110 @@ test('loadConfigFile validates fields and initUserConfig prevents accidental ove
   await fs.writeFile(badPath, JSON.stringify({ port: 99999 }));
   assert.throws(() => loadConfigFile(badPath, { required: true }), /1–65535/);
   assert.throws(() => parseCliArgs(['--unknown-flag']), /未知参数/);
+});
+
+test('normalizeEditorConfig and resolveRuntimeConfig handle opt-in defaults, precedence, presets and validation', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'reader-editor-cfg-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const appDir = path.join(root, 'app');
+  const home = path.join(root, 'home');
+  const xdgConfig = path.join(root, 'xdg-cfg');
+  await fs.mkdir(appDir, { recursive: true });
+
+  // Default disabled
+  const def = resolveRuntimeConfig({ appDir, platform: 'linux', env: { XDG_CONFIG_HOME: xdgConfig }, home });
+  assert.equal(def.editor.enabled, false);
+  assert.equal(def.editorSource, 'default');
+
+  // All built-in presets
+  for (const [alias, expectedLabel, expectedLine] of [
+    ['vscode', 'VS Code', true],
+    ['CODE', 'VS Code', true],
+    ['cursor', 'Cursor', true],
+    ['zed', 'Zed', true],
+    ['sublime', 'Sublime Text', true],
+    ['subl', 'Sublime Text', true],
+    ['notepad++', 'Notepad++', true],
+    ['typora', 'Typora', false],
+    ['obsidian', 'Obsidian', false],
+    ['system', '系统默认应用', false]
+  ]) {
+    const cfg = normalizeEditorConfig(alias);
+    assert.equal(cfg.enabled, true, alias);
+    assert.equal(cfg.label, expectedLabel, alias);
+    assert.equal(cfg.supportsLine, expectedLine, alias);
+  }
+
+  // Custom paths: known basename inherits line protocol, unknown falls back to doc-level
+  const customWinCode = normalizeEditorConfig('C:\\Tools\\Code.exe', { platform: 'win32' });
+  assert.equal(customWinCode.preset, null);
+  assert.equal(customWinCode.label, 'VS Code');
+  assert.equal(customWinCode.supportsLine, true);
+  assert.equal(customWinCode.command, 'C:\\Tools\\Code.exe');
+
+  const customUnknown = normalizeEditorConfig('/usr/local/bin/gedit', { platform: 'linux' });
+  assert.equal(customUnknown.label, 'gedit');
+  assert.equal(customUnknown.supportsLine, false);
+  assert.deepEqual(customUnknown.args, ['{file}']);
+
+  // Precedence: CLI > env > portable > user > default; "none" overrides lower layers
+  const userCfgPath = defaultConfigPath('linux', { XDG_CONFIG_HOME: xdgConfig }, home);
+  await fs.mkdir(path.dirname(userCfgPath), { recursive: true });
+  await fs.writeFile(userCfgPath, JSON.stringify({ editor: 'typora' }));
+  const fromUser = resolveRuntimeConfig({ appDir, platform: 'linux', env: { XDG_CONFIG_HOME: xdgConfig }, home });
+  assert.equal(fromUser.editor.preset, 'typora');
+  assert.equal(fromUser.editorSource, 'config');
+
+  await fs.writeFile(path.join(appDir, 'reader.config.json'), JSON.stringify({
+    editor: { label: 'Neovide', command: './bin/neovide', args: ['+{line}', '{file}'], argsWithoutLine: ['{file}'] }
+  }));
+  const fromPortable = resolveRuntimeConfig({ appDir, platform: 'linux', env: { XDG_CONFIG_HOME: xdgConfig }, home });
+  assert.equal(fromPortable.editor.label, 'Neovide');
+  assert.equal(fromPortable.editor.supportsLine, true);
+  assert.equal(fromPortable.editor.command, path.join(appDir, 'bin', 'neovide'));
+
+  const envDisabled = resolveRuntimeConfig({
+    appDir,
+    platform: 'linux',
+    env: { XDG_CONFIG_HOME: xdgConfig, READER_EDITOR: 'none' },
+    home
+  });
+  assert.equal(envDisabled.editor.enabled, false);
+  assert.equal(envDisabled.editorSource, 'env');
+
+  const cliOverride = resolveRuntimeConfig({
+    appDir,
+    argv: ['--editor=cursor'],
+    platform: 'linux',
+    env: { XDG_CONFIG_HOME: xdgConfig, READER_EDITOR: 'none' },
+    home
+  });
+  assert.equal(cliOverride.editor.preset, 'cursor');
+  assert.equal(cliOverride.editorSource, 'cli');
+
+  const cliDisabled = resolveRuntimeConfig({
+    appDir,
+    argv: ['--editor', 'none'],
+    platform: 'linux',
+    env: { XDG_CONFIG_HOME: xdgConfig, READER_EDITOR: 'vscode' },
+    home
+  });
+  assert.equal(cliDisabled.editor.enabled, false);
+  assert.equal(cliDisabled.editorSource, 'cli');
+
+  // Validation rejections
+  assert.throws(() => normalizeEditorConfig('C:\\VSCode\\bin\\code.cmd', { platform: 'win32' }), /\.cmd/);
+  assert.throws(() => normalizeEditorConfig({ command: 'nvim', args: ['--no-file'] }), /\{file\}/);
+  assert.throws(() => normalizeEditorConfig({ command: '' }), /command/);
+  assert.throws(() => normalizeEditorConfig({ command: 'vim\nrm' }), /控制字符/);
+  assert.throws(() => normalizeEditorConfig({ command: 'vim', args: ['{file}'], label: '   ' }), /label/);
+  assert.throws(() => parseCliArgs(['--editor', '']), /--editor 不能为空/);
+
+  // initUserConfig omits editor by default and includes it when explicitly provided
+  const defaultInitPath = path.join(root, 'init-default.json');
+  const createdDefault = await initUserConfig({ configPath: defaultInitPath });
+  assert.equal('editor' in createdDefault.config, false);
+  const editorInitPath = path.join(root, 'init-editor.json');
+  const createdEditor = await initUserConfig({ configPath: editorInitPath, editor: 'vscode' });
+  assert.equal(createdEditor.config.editor, 'vscode');
 });
