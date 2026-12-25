@@ -98,6 +98,77 @@ try {
   await click('#quick-dialog .toast-action');
   await page.waitForSelector('.saved-star');
   await click('#quick-dialog .close-dialog');
+  await open('notes/reading-workspace.md');
+  for (const folder of ['java', 'python']) {
+    await click('#commands');
+    await page.fill('#command-query', folder + '/introduction');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/?doc=' + ids.get('scenarios/' + folder + '/introduction.md'));
+  }
+  assert.deepEqual(await page.locator('.doc-tab small').allTextContents(), ['java', 'python']);
+  await click('#tabs-list');
+  await page.fill('#command-query', 'java');
+  await page.locator('#command-list button').click({ button: 'right' });
+  await page.locator('#tab-actions').getByText('复制完整路径').click();
+  assert.match(await page.evaluate(() => window.clip), /java.introduction[.]md$/);
+  await click('#tabs-list');
+  await page.fill('#command-query', 'java');
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/?doc=' + ids.get('scenarios/java/introduction.md'));
+  const starred = await page.getAttribute('#toolbar-star', 'aria-pressed');
+  await page.locator('.doc-tab.current').click({ button: 'right' });
+  await page.locator('#tab-actions').getByText(starred === 'true' ? '取消收藏' : '加入收藏').click();
+  await page.waitForFunction(prev => document.querySelector('#toolbar-star').getAttribute('aria-pressed') !== prev, starred);
+  await click('#commands');
+  for (const term of ['zjml', 'zhangjiemulu']) {
+    await page.fill('#command-query', term);
+    assert.equal(await page.innerText('#command-list button.active'), '章节目录');
+  }
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#command-dialog').isHidden());
+
+  await open('notes/annotations-and-cloze.md');
+  // The earlier code-copy exercise saves this document partway down.
+  await click('#toc a');
+  await click('#levels button');
+  assert.equal(await page.locator('#toc a:visible').count(), 1);
+  assert(await page.isDisabled('#chapter-prev'));
+  await click('#chapter-next');
+  assert.match(await page.innerText('#toc a.active'), /看图核对/);
+  await click('#toc .chapter-row:has(a.active) button:last-child');
+  assert.equal(await page.evaluate(() => window.clip), page.url());
+  await click('#levels button:last-child');
+  await page.locator('#toc a').last().click();
+  assert(await page.isDisabled('#chapter-next'));
+  await click('#chapter-prev');
+  assert(await page.isEnabled('#chapter-next'));
+  await page.locator('#toc a').nth(1).click();
+  const position = () => page.locator('#reading-pane').evaluate(el => el.scrollTop);
+  const beforeViewer = await position();
+  await click('#article img.zoomable');
+  await click('#zoom-in');
+  await page.mouse.move(640, 400);
+  await page.mouse.down();
+  await page.mouse.move(560, 400);
+  await page.mouse.up();
+  assert.match(await page.locator('#image-stage img').evaluate(el => el.style.transform), /-80px/);
+  await click('#image-copy');
+  await page.waitForSelector('#image-copy[data-copy-state=done]');
+  assert.equal(await page.evaluate(() => window.clip.width), 1440);
+  const download = page.waitForEvent('download');
+  await click('#image-save');
+  assert.equal((await download).suggestedFilename(), 'task-dispatch.svg');
+  await page.keyboard.press('Escape');
+  assert.equal(await position(), beforeViewer);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.keyboard.press('Control+f');
+  await page.fill('#find-query', '线程');
+  await page.waitForFunction(() => document.querySelector('#find-count').textContent.startsWith('1 /'));
+  await click('#find-results-toggle');
+  await page.locator('#search-pane button').nth(1).click();
+  assert.match(await page.innerText('#find-count'), /^2 /);
+  assert(await page.isHidden('#search-pane'));
+  await page.setViewportSize({ width: 1480, height: 960 });
   await open('notes/mermaid-gallery.md');
   const figures = page.locator('.diagram');
   const states = await figures.evaluateAll(nodes => nodes.map(n => n.dataset.diagramState));

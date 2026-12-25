@@ -1,12 +1,12 @@
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const labels = { remembered: '记住了', uncertain: '有点模糊', forgotten: '忘记了' };
-const tabs = { toc: '#toc-toggle', annotations: '#annotation-button', clozes: '#cloze-button' };
+const tabs = { results: '#find-results-toggle', toc: '#toc-toggle', annotations: '#annotation-button', clozes: '#cloze-button' };
 const isMistake = record => ['uncertain', 'forgotten'].includes(record.grade);
 
 export function initReadingPanel({
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
-  capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind,
+  capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
 }) {
   const body = document.body;
@@ -337,7 +337,7 @@ export function initReadingPanel({
     for (const [name, selector] of Object.entries(tabs)) {
       $(selector).setAttribute('aria-pressed', String(visible && tab() === name));
     }
-    if (!visible || tab() === 'toc') { leader.setAttribute('hidden', ''); return; }
+    if (!visible || ['toc', 'results'].includes(tab())) { leader.setAttribute('hidden', ''); return; }
     if (tab() === 'annotations') drawNotes();
     else drawGaps();
     focusRecord(active, false);
@@ -345,7 +345,9 @@ export function initReadingPanel({
   function layout(name) {
     side.dataset.panel = name;
     $('#outline-contents').hidden = name !== 'toc';
-    container.hidden = $('#panel-settings').hidden = name === 'toc';
+    container.hidden = $('#panel-settings').hidden = ['toc', 'results'].includes(name);
+    $('#search-pane').hidden = name !== 'results';
+    if (name === 'results') results();
     $('#annotations-pane').hidden = name !== 'annotations';
     $('#clozes-pane').hidden = name !== 'clozes';
     for (const b of all('[data-panel-tab]')) b.setAttribute('aria-pressed', String(b.dataset.panelTab === name));
@@ -471,5 +473,5 @@ export function initReadingPanel({
     if (editor && !canLeave()) { event.preventDefault(); event.returnValue = true; }
   });
   layout('toc');
-  return { reset, refresh, save, edit, handleMark, close, canLeave };
+  return { show, reset, refresh, save, edit, handleMark, close, canLeave };
 }

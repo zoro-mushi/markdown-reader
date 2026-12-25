@@ -1,0 +1,59 @@
+.reading-column { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+#reading-pane { min-height: 0 }
+#chapter-steps { display: grid; grid-template-columns: 1fr auto 1fr; padding: 6px 2%; gap: 6px; border-top: 1px solid var(--line); background: var(--page) }
+#chapter-steps button { min-width: 0; padding: 6px 8px; display: flex; align-items: center; white-space: nowrap; gap: 10px; font-size: 12px; color: var(--accent) }
+#chapter-steps button:disabled, #search-pane button:disabled { opacity: .45; cursor: default }
+#chapter-steps span, #image-viewer strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#chapter-steps span, #chapter-steps #chapter-index { color: var(--muted) }
+#chapter-next { justify-content: flex-end }
+#levels { display: flex; align-items: center; font-size: 11px; color: var(--muted); padding-bottom: 10px }
+#levels button { padding: 5px; font-size: inherit }
+#levels button:first-child { margin-left: auto }
+#chapter-steps button:enabled:hover, #levels button[aria-pressed=true], #levels button:hover,
+.chapter-row:hover, #search-pane button[aria-current=true], #search-pane button:enabled:hover,
+#find-results-toggle[aria-pressed=true], #tabs-list:hover { background: var(--accent-soft); color: var(--accent) }
+.chapter-row { display: flex; align-items: start; border-radius: 5px }
+.chapter-row button { width: 19px; padding: 0; height: 32px; flex: none; color: var(--muted) }
+.chapter-row svg { width: 14px; height: 14px }
+.chapter-row button:disabled { visibility: hidden }
+.chapter-row button:hover { color: var(--accent) }
+@media (hover:hover) {
+  .chapter-row:not(:hover,:focus-within) button:last-child { opacity: 0 }
+}
+#toc .chapter-row a[data-level] { flex: 1; padding: 7px 4px }
+#search-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px }
+#search-pane > div { overflow: auto; margin-block: 8px }
+#search-pane button { font-size: 13px; padding: 9px; line-height: 1.65; text-align: left; overflow-wrap: anywhere }
+#search-pane > div button { display: block; width: 100%; border-bottom: 1px solid var(--line) }
+#search-pane small { display: block; color: var(--muted); margin-bottom: 4px }
+#search-pane mark { color: #553919; background: #ffe499; border-radius: 3px }
+#search-pane footer { display: flex; justify-content: space-between }
+#find-bar input { min-width: 0 }
+#find-bar button, #find-count { white-space: nowrap }
+#tab-strip { display: flex; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: thin }
+#tabs-list { font-size: 12px; padding-inline: 12px; white-space: nowrap; border-left: 1px solid var(--line); color: var(--muted) }
+.doc-tab button:has(small) { display: flex; align-items: center }
+.doc-tab button span, .doc-tab small { overflow: hidden; text-overflow: ellipsis }
+.doc-tab small { max-width: 55%; flex: none; margin-left: 6px; background: var(--accent-soft); color: var(--accent); padding: 2px 5px; border-radius: 4px }
+#command-list h3, #command-dialog footer { color: var(--muted); font-size: 12px; margin: 10px 0 4px; font-weight: normal }
+#command-list kbd { float: right; color: var(--muted); font-size: 12px }
+#command-list h3 { padding-left: 10px }
+#command-dialog footer { border-top: 1px solid var(--line); padding-top: 12px }
+#tab-name { overflow-wrap: anywhere }
+.zoomable { cursor: zoom-in }
+#image-viewer { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: none; border-radius: 0; color: #f5f8ff; background: #111827ed }
+#image-viewer[open] { display: flex; flex-direction: column }
+#image-viewer :is(header,footer) { display: flex; align-items: center; gap: 10px; padding: 14px 3%; font-size: 13px }
+#image-viewer footer { justify-content: center }
+#image-viewer small { color: #bcc9df }
+#image-viewer output { text-align: center; min-width: 50px }
+#image-viewer strong { flex: 1 }
+#image-viewer button { background: #ffffff12; color: inherit; padding: 8px 12px; white-space: nowrap }
+#image-viewer button:hover { background: #ffffff28 }
+#image-stage { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; grid-template: 100% / 100%; touch-action: none; user-select: none }
+#image-stage img { max-width: none; max-height: none; pointer-events: none }
+@media (max-width: 700px) {
+  #chapter-steps span, #image-viewer small { display: none }
+  #chapter-steps button { padding: 4px }
+  #image-viewer :is(header,footer) { gap: 4px }
+}

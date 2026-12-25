@@ -204,6 +204,23 @@ try {
   await page.waitForFunction(() => window.copied?.['text/html']?.includes('<table'));
   assert.match(await page.evaluate(() => window.copied['text/plain']), /item\t\$x\^2\$/);
   await click('#find-button');
+  await page.evaluate(() => {
+    const sample = document.createElement('p');
+    sample.id = 'search-limit';
+    sample.innerHTML = '<span class="cloze-gap">Secret</span>' + 'Limit '.repeat(3001);
+    document.querySelector('#article').append(sample);
+  });
+  await page.fill('#find-query', 'Limit');
+  await page.waitForFunction(() => document.querySelector('#find-count').textContent === '1 / 3000+');
+  await click('#find-results-toggle');
+  assert.match(await page.innerText('#search-pane'), /3000 条上限/);
+  assert.doesNotMatch(await page.innerText('#search-pane'), /Secret/);
+  await click('#search-pane footer button:last-child');
+  assert.match(await page.innerText('#search-pane strong'), /51–100/);
+  await click('#search-pane div button');
+  assert.equal(await page.innerText('#find-count'), '51 / 3000+');
+  await page.locator('#search-limit').evaluate(el => el.remove());
+  await click('[data-panel-tab=toc]');
   await page.fill('#find-query', 'Search across words');
   await page.waitForFunction(() => document.querySelector('#find-count').textContent === '1 / 1');
   await page.fill('#find-query', 'Long text');

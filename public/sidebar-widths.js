@@ -9,7 +9,7 @@ export function initSidebarWidths(loadPreference, savePreference, capturePositio
   const panels = Object.fromEntries(Object.keys(limits).map(name => [name, document.getElementById(name)]));
   const readingWidths = loadPreference('moye_reading_widths', {}, JSON.parse, value =>
     value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.entries(value).every(([key, width]) => ['annotations', 'clozes'].includes(key) &&
+    Object.entries(value).every(([key, width]) => ['annotations', 'clozes', 'results'].includes(key) &&
       Number.isFinite(width) && width >= 240 && width <= 460));
   const tab = () => panels.outline.dataset.panel;
   const reading = () => tab() !== 'toc';

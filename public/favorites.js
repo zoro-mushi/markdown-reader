@@ -174,5 +174,5 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     if (event.key === key || event.key === null) reload();
   });
   reload();
-  return { sync, star, showRecent: show };
+  return { has: id => saved.has(id), toggle: id => change(id, !saved.has(id)), sync, star, showRecent: show };
 }

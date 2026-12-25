@@ -1,3 +1,5 @@
+import { initNavigation } from './navigation.js';
+import { initImageViewer } from './image-viewer.js';
 import { copyFeedback, resetCopyFeedback } from './copy-feedback.js';
 import { initReadingJump } from './reading-jump.js';
 import { initTree } from './library-tree.js';
@@ -180,6 +182,8 @@ const { renderLibrary, ensureDocumentVisible } = initTree({
 });
 const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
 const jump = initReadingJump({ model, pane, capturePosition, restorePosition, svgIcon });
+const chapters = initNavigation({ pane, model, goToAnchor, svgIcon, toast, selectMatch, panel: () => readingPanel });
+const prepareImages = initImageViewer(article, toast);
 const tools = initReaderTools({
   jump,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
@@ -512,7 +516,7 @@ function renderReadingDecorations() {
 }
 const readingPanel = initReadingPanel({
   model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
-  capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind,
+  capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results: chapters.results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
 });
 document.addEventListener('reader-navigate', event => {
@@ -659,7 +663,7 @@ async function removeRootFolder(root) {
       updateReadingCounts();
       $('#document-view').hidden = true;
       $('#empty-state').hidden = false;
-      $('#toc').replaceChildren();
+      chapters.render([]);
       $('#breadcrumb').textContent = '你的私人阅读空间';
     }
     await refreshLibrary();
@@ -713,6 +717,7 @@ function updateProgress() {
   const top = pane.getBoundingClientRect().top;
   const heading = tools.headingAt(top + 120);
   tools.progress(percent, heading);
+  chapters.update(heading);
   jump.update();
 }
 pane.addEventListener('scroll', () => {
@@ -729,24 +734,14 @@ function goToAnchor(anchor, record = false) {
   if (innerWidth <= 950 && document.body.classList.contains('toc-mobile')) readingPanel.close();
   let decoded;
   try { decoded = decodeURIComponent(anchor); } catch { decoded = anchor; }
-  const target = document.getElementById(`md-${decoded}`) || document.getElementById(decoded);
+  const target = (decoded.startsWith('md-') && document.getElementById(decoded)) || document.getElementById('md-' + decoded);
   if (!target || !article.contains(target)) { toast('文档中没有找到该章节'); return; }
   if (record) rememberDocument(model.current.id, anchor);
   pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 24;
+  chapters.pin(target);
   updateProgress();
 }
-function renderToc(headings) {
-  $('#toc').replaceChildren();
-  for (const heading of headings) {
-    const link = element('a', '', heading.text);
-    link.href = `#${encodeURIComponent(heading.id)}`;
-    link.dataset.level = heading.level;
-    link.dataset.anchor = heading.id;
-    link.addEventListener('click', event => { event.preventDefault(); goToAnchor(heading.id, true); });
-    $('#toc').append(link);
-  }
-  if (!headings.length) $('#toc').append(element('p', 'library-empty', '本篇没有章节标题'));
-}
+
 async function refreshDiagramTheme() {
   if (!model.current || !article.querySelector('[data-mermaid]')) return;
   const position = restoring ? null : capturePosition();
@@ -804,7 +799,8 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     tools.sync(!refresh);
     $('#document-update').textContent = refresh ? '已同步最新内容' : '与源文件保持同步';
     document.title = `${data.title} · 鎏页`;
-    renderToc(data.headings);
+    chapters.render(data.headings);
+    prepareImages();
     ensureDocumentVisible(id);
     renderLibrary();
     document.body.classList.remove('library-mobile');
@@ -835,7 +831,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     article.replaceChildren(element('h1', '', '暂时无法打开文档'), element('p', '', error.message));
     $('#empty-state').hidden = true;
     $('#document-view').hidden = false;
-    $('#toc').replaceChildren();
+    chapters.render([]);
     $('#breadcrumb').textContent = '文档不可访问';
     $('#breadcrumb').title = '';
     renderLibrary();
@@ -881,6 +877,7 @@ function clearMatches() {
   article.normalize();
   model.matches = [];
   model.matchIndex = -1;
+  chapters.results();
   $('#find-count').textContent = '0 / 0';
 }
 function currentMatch() {
@@ -901,11 +898,21 @@ function selectMatch(index, top) {
   model.matchIndex = (index + model.matches.length) % model.matches.length;
   const { marks } = model.matches[model.matchIndex];
   marks.forEach(mark => mark.classList.add('current'));
+  chapters.results();
   pane.scrollTop += marks[0].getBoundingClientRect().top - (top ?? pane.getBoundingClientRect().top + pane.clientHeight / 3);
   $('#find-count').textContent = `${model.matchIndex + 1} / ${model.matches.length}${model.matches.length === 3000 ? '+' : ''}`;
 }
 function showFind() { $('#find-bar').hidden = false; $('#find-query').focus(); $('#find-query').select(); }
-function closeFind() { clearTimeout(findTimer); clearMatches(); $('#find-bar').hidden = true; $('#find-button').focus(); }
+function closeFind() {
+  clearTimeout(findTimer);
+  clearMatches();
+  if (!$('#search-pane').hidden) {
+    if (innerWidth <= 950) readingPanel.close();
+    else readingPanel.show('toc');
+  }
+  $('#find-bar').hidden = true;
+  $('#find-button').focus();
+}
 $('#find-button').addEventListener('click', showFind);
 $('#find-close').addEventListener('click', closeFind);
 $('#find-query').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(searchDocument, 120); });

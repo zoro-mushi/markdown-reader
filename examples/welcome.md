@@ -28,6 +28,8 @@ flowchart LR
 
 ## 全部功能体验清单
 
+**试试普通图片**　打开[任务分配图](./notes/annotations-and-cloze.md#看图核对订单去向)，点击放大、拖动、复制 PNG 或保存原图。按 Esc 退出。
+
 从左列选择练习，按右列核对结果。可以一次只试一项，随时从右侧目录回到这张表。
 
 | 练习入口 | 试一试 |
@@ -36,8 +38,8 @@ flowchart LR
 | [同名文件](./scenarios/java/introduction.md) · [另一份笔记](./scenarios/python/introduction.md) | 搜索 introduction，靠路径区分 Java 和 Python 两篇笔记 |
 | [阅读外观](./notes/reading-appearance.md) | 切换明暗、强调色和字号，调整侧栏，检查窄屏抽屉与触屏操作 |
 | [文档统计](./notes/document-statistics.md) | 核对字数、阅读时间、代码行数、图片与标题数量 |
-| [标签、收藏与专注](./notes/reading-workspace.md) | 固定、拖动和恢复标签，筛选最近阅读，撤销取消收藏，原位进出专注 |
-| [查找与导航](./notes/search-and-navigation.md) | 跨粗体和链接查找，恢复筛选，用浏览器前进与后退回到章节 |
+| [标签、收藏与专注](./notes/reading-workspace.md) | 区分同名标签，从全部标签切换，右击定位、收藏、复制路径，固定、拖动和恢复标签，筛选最近阅读，撤销取消收藏，原位进出专注 |
+| [查找与导航](./notes/search-and-navigation.md) | 折叠目录、复制章节链接、上下节跳转、查看上下文列表，跨粗体和链接查找，恢复筛选，用浏览器前进与后退回到章节 |
 | [长文续读](./scenarios/long-document.md) | 返回顶部和原处，跳转文末，在重复段落间核对续读位置 |
 | [表格复制](./notes/table-playground.md) | 复制整表、指定行列、Markdown、TSV 和 PNG，核对成功提示与挖空遮挡 |
 | [代码与数学公式](./notes/code-and-math.md) | 核对原码含答案提示，复制 LaTeX、Markdown、公式图片和含公式的段落 |
@@ -46,7 +48,7 @@ flowchart LR
 | [标注与复习](./notes/annotations-and-cloze.md) | 高亮、批注、筛选与隐藏，挖空自测、重练错项、重新关联原文 |
 | [学习数据备份](./notes/learning-backup.md) | 导出 JSON 和 Markdown，只读预览差异 |
 | [自动更新与多窗口](./notes/live-update.md) | 修改副本并保存，检查进度保存提示、续读位置、新文件和两个窗口的收藏状态 |
-| [快捷操作](./notes/shortcuts.md) | 用键盘搜索文档、执行命令和关闭弹窗 |
+| [快捷操作](./notes/shortcuts.md) | 用拼音查操作、用键盘搜索文档、执行命令和关闭弹窗 |
 
 ## 一份源文件，就够了
 

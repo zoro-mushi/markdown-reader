@@ -13,8 +13,7 @@ export function initReaderTools({
   const query = $('#file-query');
   const focus = $('#focus-mode');
   const picker = $('#pick-folder');
-  const tabs = initTabs({ model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
-  initCommands({ model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService });
+
   const icons = {
     'saved-docs': 'star', 'recent-docs': 'history', 'quick-reveal': 'folderOpen', 'quick-copy': 'copy',
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',
@@ -33,6 +32,8 @@ export function initReaderTools({
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
   const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
+  const tabs = initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
+  initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService });
   $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
@@ -173,7 +174,6 @@ export function initReaderTools({
   };
 
   query.placeholder = '搜索文件名或路径';
-  let active;
   function progress(percent, heading) {
     if (!$('#focus-progress').hidden) {
       $('#focus-title').textContent = model.current?.title || '';
@@ -182,14 +182,6 @@ export function initReaderTools({
       $('#focus-percent').textContent = percent + '%';
       const remaining = Math.ceil((model.current?.stats.words || 0) * (100 - percent) / 35000);
       $('#focus-time').textContent = remaining ? '约剩 ' + remaining + ' 分钟' : '';
-    }
-    if (active?.isConnected && active.dataset.anchor === heading?.id) return;
-    active?.classList.remove('active');
-    const toc = $('#toc');
-    active = heading && [...toc.children].find(link => link.dataset.anchor === heading.id);
-    if (active) {
-      active.classList.add('active');
-      if (toc.clientHeight) active.scrollIntoView({ block: 'nearest' });
     }
   }
   return { sync, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };

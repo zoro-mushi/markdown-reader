@@ -6,6 +6,7 @@ const skip = '.diagram,.katex,.katex-error,button,.table-actions,.code-bar,.cloz
 export function searchRuns(article, query) {
   const matches = [];
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  let section = '正文';
   let text = '', nodes = [];
   function flush() {
     if (!nodes.length) return;
@@ -13,7 +14,7 @@ export function searchRuns(article, query) {
     for (const match of text.matchAll(pattern)) {
       if (matches.length >= 3000) break;
       const start = match.index, end = start + match[0].length;
-      const hit = { marks: [], context: text.slice(Math.max(0, start - 48), end + 48) };
+      const hit = { marks: [], section, offset: Math.min(start, 48), length: end - start, context: text.slice(Math.max(0, start - 48), end + 48) };
       matches.push(hit);
       while (nodes[cursor].end <= start) cursor++;
       for (let i = cursor; i < nodes.length && nodes[i].start < end; i++) {
@@ -50,6 +51,11 @@ export function searchRuns(article, query) {
         if (child.matches(skip)) { flush(); continue; }
         const boundary = child.matches(boundaries);
         if (boundary) flush();
+        if (/^H[1-6]$/.test(child.tagName)) {
+          const label = child.cloneNode(true);
+          label.querySelectorAll(skip).forEach(node => node.remove());
+          section = label.textContent.trim() || '正文';
+        }
         visit(child);
         if (boundary) flush();
       }
