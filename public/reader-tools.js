@@ -184,5 +184,5 @@ export function initReaderTools({
       $('#focus-time').textContent = remaining ? '约剩 ' + remaining + ' 分钟' : '';
     }
   }
-  return { sync, favorites, firstTab: tabs.first, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
+  return { sync, favorites, startupTab: tabs.startup, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

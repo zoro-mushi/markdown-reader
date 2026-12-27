@@ -25,18 +25,22 @@ export function readingPosition(article, pane, model) {
     }
     return cached;
   }
+  function blockAt(blocks, y) {
+    let low = 0, high = blocks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (blocks[mid].getBoundingClientRect().top <= y) low = mid + 1;
+      else high = mid;
+    }
+    let index = Math.max(0, low - 1);
+    if (index < blocks.length - 1 && blocks[index].getBoundingClientRect().bottom <= y) index++;
+    return index;
+  }
   function capturePosition() {
     if (!model.current) return null;
     const top = pane.getBoundingClientRect().top;
     const blocks = documentBlocks();
-    let low = 0, high = blocks.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (blocks[mid].getBoundingClientRect().top <= top + 20) low = mid + 1;
-      else high = mid;
-    }
-    let index = Math.max(0, low - 1);
-    if (index < blocks.length - 1 && blocks[index].getBoundingClientRect().bottom <= top + 20) index++;
+    const index = blockAt(blocks, top + 20);
     const block = blocks[index];
     let heading;
     for (let i = index; i >= 0 && blocks[i]; i--) {
@@ -64,7 +68,12 @@ export function readingPosition(article, pane, model) {
       if (node.matches('h1,h2,h3,h4,h5,h6')) section = node.id;
       return section;
     });
-    const block = blocks[positionIndex(blocks.map(excerpt), position, sections)];
+    // Disk progress measures scrollable pixels, not a fraction of all paragraphs.
+    // Use the same viewport reference as capture when identical quotes repeat.
+    const y = pane.getBoundingClientRect().top + 20 - pane.scrollTop +
+      position.ratio * (pane.scrollHeight - pane.clientHeight);
+    const index = position.index ?? blockAt(blocks, y);
+    const block = blocks[positionIndex(blocks.map(excerpt), { ...position, index }, sections)];
     const heading = position.anchor && document.getElementById(position.anchor);
     if (block) pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - position.offset;
     else if (!position.quote && heading && article.contains(heading)) {

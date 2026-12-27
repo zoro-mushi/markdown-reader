@@ -5,7 +5,7 @@ const tabs = { type: '#type-button', bookmarks: '#bookmark-button', results: '#f
 const isMistake = record => ['uncertain', 'forgotten'].includes(record.grade);
 
 export function initReadingPanel({
-  model, store, workspace, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
+  model, store, locateRecord, workspace, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
 }) {
@@ -28,13 +28,33 @@ export function initReadingPanel({
     node.onclick = click;
     return node;
   }
-  function save(kind, id, patch) {
+  function overlaps(kind, id, anchor) {
+    if (!anchor) return false;
+    let target;
+    for (const type of ['annotations', 'clozes']) {
+      for (const row of store.additions(type)) {
+        if (type === kind && row.id === id) continue;
+        target ||= locateRecord(anchor);
+        const other = locateRecord(row);
+        if (target && target.block === other?.block && target.start < other.end && other.start < target.end) return true;
+      }
+    }
+    return false;
+  }
+  function save(kind, id, patch, approved) {
+    if (model.detachedDraft) return false;
     const records = model[kind];
     const index = records.findIndex(record => record.id === id);
     if (!model.current || model.loading) { toast('文档加载中，请稍后再试'); return false; }
     if (index < 0 && records.length >= 10000) { toast('当前文档记录已达上限'); return false; }
     try {
-      store.change(kind, model.current.id, id, patch);
+      if (patch && overlaps(kind, id, patch.quote ? patch : records[index])) {
+        throw new Error('另一窗口已在此位置添加标记，请复制草稿后刷新核对');
+      }
+      if (store.change(kind, model.current.id, id, patch, approved)) {
+        model[kind] = store.load(kind, model.current.id);
+        return true;
+      }
     } catch (error) {
       toast(error instanceof DOMException ? '浏览器拒绝写入，未保存更改，请检查存储权限及剩余空间' : error.message);
       return false;
@@ -88,6 +108,8 @@ export function initReadingPanel({
   }
 
   function canLeave() {
+    if (workspace.saving()) { toast('排版正在保存，请稍候'); return false; }
+    if (model.detachedDraft) { toast('请先在侧栏处理保留的草稿'); return false; }
     if (!editor) return true;
     const { input, form, record, kind } = editor;
     const note = kind === 'annotations';
@@ -99,6 +121,7 @@ export function initReadingPanel({
   }
   function finishEdit() {
     editor = null;
+    syncDraft();
     $('#annotation-form').hidden = $('#cloze-form').hidden = true;
     container.classList.remove('editing');
   }
@@ -112,6 +135,7 @@ export function initReadingPanel({
     const form = $('#' + prefix + '-form');
     const input = note ? $('#annotation-note') : $('#cloze-hint');
     editor = { kind, record, anchor, docId: model.current.id, input, form };
+    syncDraft();
     container.classList.add('editing');
     form.hidden = false;
     $('#' + prefix + '-quote').textContent = displayQuote(record?.quote ?? anchor.quote);
@@ -127,16 +151,92 @@ export function initReadingPanel({
       choice.setAttribute('aria-pressed', String(choice.dataset.annotationColor === color));
     }
   }
-  function submit(event) {
+  const notice = $('#draft-notice');
+  const stay = $('#draft-stay'), copy = $('#draft-copy'), leave = $('#draft-leave');
+  stay.onclick = () => { stay.hidden = true; editor?.input.focus(); };
+  copy.onclick = async () => {
+    const input = editor?.input;
+    if (!input) return;
+    try { await navigator.clipboard.writeText(input.value); toast('草稿已复制'); }
+    catch { input.select(); toast('请手动复制所选文字'); }
+  };
+  function syncDraft() {
+    const detached = !!model.detachedDraft;
+    const saving = workspace.saving();
+    const next = detached && model.files.find(f => f.path === model.current.path);
+    let conflict, overlap = false;
+    if (editor && !detached) {
+      try {
+        conflict = store.conflict(editor.kind, editor.record?.id);
+        overlap = overlaps(editor.kind, editor.record?.id, editor.anchor || editor.record);
+      } catch { /* save checks storage again */ }
+    }
+    if (notice.hidden || leave.dataset.target !== (next?.id || '')) stay.hidden = false;
+    notice.hidden = !detached && !conflict && !overlap;
+    copy.hidden = !editor;
+    leave.hidden = !detached;
+    leave.dataset.target = next?.id || '';
+    leave.disabled = saving;
+    const saved = detached && !editor && !saving && !workspace.hasTypeChanges();
+    leave.textContent = next ? '打开新稿…' : '返回文档库…';
+    const message = overlap ? '另一窗口已在此位置添加标记。请复制草稿后刷新核对。' :
+      conflict ? (conflict.row ? '另一窗口已修改这条记录。可核对后追加文字。' : '另一窗口已删除这条记录。可核对后重新创建。') :
+      saved ? '原目录已移除。当前排版与已保存设置一致。' :
+      saving ? '目录已移除，正在核对排版保存结果。' :
+      (next ? '同路径已换新稿，不会带入草稿。' : '原目录已移除，恢复原文件后可保存。') +
+      '当前显示原文，草稿仅在本页保留。';
+    const label = notice.querySelector('span');
+    if (!notice.hidden && label.textContent !== message) label.textContent = message;
+    for (const prefix of ['annotation', 'cloze']) {
+      const submit = $('#' + prefix + '-form [type=submit]');
+      submit.disabled = detached || overlap;
+      submit.textContent = (conflict ? '核对' : '保存') + (prefix === 'annotation' ? '标注' : '挖空');
+    }
+
+    workspace.status();
+  }
+  window.addEventListener('storage', () => { if (editor) syncDraft(); });
+  async function submit(event) {
     event.preventDefault();
-    if (!editor || editor.docId !== model.current?.id) return;
-    const { kind, record, anchor, input, form } = editor;
-    const text = input.value.trim();
+    if (!editor || editor.docId !== model.current?.id || model.detachedDraft) return;
+    const draft = editor;
+    const { kind, input, form, record, anchor, docId } = draft;
     const note = kind === 'annotations';
-    const patch = record ? { updatedAt: new Date().toISOString(), ...(note ? { note: text, color: form.dataset.color } : { hint: text }) }
+    const field = note ? 'note' : 'hint';
+    const text = input.value.trim();
+    let conflict;
+    try { conflict = store.conflict(kind, record?.id); }
+    catch (error) { toast(error.message); return; }
+    let patch = record ? { ...(!note ? {} : { color: form.dataset.color }), [field]: text, updatedAt: new Date().toISOString() }
       : note ? createAnnotationRecord(anchor, form.dataset.color, text) : createClozeRecord(anchor, text);
-    const id = record?.id ?? patch.id;
-    if (!save(kind, id, patch)) return;
+    if (conflict) {
+      const latest = conflict.row;
+      if (latest) {
+        const merged = [latest[field], text].filter(Boolean).join('\n');
+        if (!text || merged.length > (note ? 2000 : 500)) return toast('草稿为空或追加后过长，请修改或复制草稿');
+        patch = { [field]: merged, updatedAt: patch.updatedAt };
+      } else {
+        patch = note ? createAnnotationRecord(record, form.dataset.color, text) : createClozeRecord(record, text);
+      }
+      const message = latest ? '将保留另一窗口的原文位置和设置，在现有内容后追加草稿。\n原文：' + latest.quote +
+        '\n现有内容：' + (latest[field] || '（空）') + '\n追加：' + text : '另一窗口已删除这条记录。是否在原位置用草稿新建记录？';
+      if (!await confirmInApp(message, { title: '核对其他窗口的更改', confirmText: latest ? '追加文字' : '新建记录' })) return;
+    }
+    const id = patch.id ?? record.id;
+    const commit = () => {
+      if (editor !== draft || model.detachedDraft || model.current?.id !== docId || input.value.trim() !== text) return false;
+      if (conflict && !conflict.row && JSON.stringify(store.conflict(kind, record.id)) !== JSON.stringify(conflict)) {
+        toast('原记录已恢复，请重新核对');
+        return false;
+      }
+      return save(kind, id, patch, patch.id ? undefined : conflict);
+    };
+    let ok;
+    try {
+      ok = navigator.locks ? await navigator.locks.request('moye_marks:' + docId, commit) : commit();
+    } catch { toast('无法核对其他窗口的记录，草稿已保留'); }
+    if (!ok) { syncDraft(); return; }
+    if (editor !== draft) return;
     finishEdit();
     category = filter.value = 'all';
     active = id;
@@ -357,6 +457,7 @@ export function initReadingPanel({
   function show(name, id = null) {
     if (!canLeave()) return;
     if (!model.current && name !== 'toc') return toast('请先打开一篇文档');
+    workspace.cancelReview();
     cancelRepair();
     tools.exitFocus();
     const position = capturePosition();
@@ -377,6 +478,7 @@ export function initReadingPanel({
   }
   function close() {
     if (!canLeave()) return;
+    workspace.cancelReview();
     const position = capturePosition();
     const reviewing = model.review.active;
     reset();
@@ -436,7 +538,15 @@ export function initReadingPanel({
     toggleSettings();
   };
   for (const [name, selector] of Object.entries(tabs)) {
-    $(selector).onclick = () => shown() && tab() === name && !body.classList.contains('focus-reading') ? close() : show(name);
+    $(selector).onclick = async () => {
+      if (name === 'bookmarks' && workspace.hasTypeChanges() && !workspace.saving()) {
+        if (!await confirmInApp('切换到书签后会恢复已保存的排版。', {
+          title: '取消这次试排？', confirmText: '取消试排'
+        })) return;
+      }
+      if (shown() && tab() === name && !body.classList.contains('focus-reading')) close();
+      else show(name);
+    };
   }
   for (const b of all('[data-panel-tab]')) b.onclick = () => { if (tab() !== b.dataset.panelTab) show(b.dataset.panelTab); };
   for (const b of all('[data-filter]')) b.onclick = () => { category = b.dataset.filter; refresh(); };
@@ -445,12 +555,17 @@ export function initReadingPanel({
   $('#close-panel').onclick = close;
   for (const b of all('#annotation-form [data-annotation-color]')) b.onclick = () => pickColor(b.dataset.annotationColor);
   $('#annotation-form').onsubmit = $('#cloze-form').onsubmit = submit;
-  $('#annotation-cancel').onclick = $('#cloze-cancel').onclick = () => { finishEdit(); refresh(); };
+  $('#annotation-cancel').onclick = $('#cloze-cancel').onclick = () => {
+    if (model.detachedDraft) return leave.click();
+    finishEdit();
+    refresh();
+  };
   article.addEventListener('keydown', event => {
     if (['Enter', ' '].includes(event.key) && event.target.matches('.annotation-highlight,.cloze-answer[role=button]')) handleMark(event);
   });
   document.addEventListener('keydown', event => {
     if (body.classList.contains('focus-reading') || event.defaultPrevented || event.key !== 'Escape' || $('dialog[open],.diagram.is-expanded') || !$('#find-bar').hidden) return;
+    if (workspace.cancelReview()) { event.preventDefault(); return; }
     if (repair) { event.preventDefault(); cancelRepair(); return; }
     if (!settings.hidden) { event.preventDefault(); toggleSettings(); }
     else if (editor) { if (canLeave()) { finishEdit(); refresh(); } }
@@ -471,8 +586,11 @@ export function initReadingPanel({
   });
   document.addEventListener('reader-layout', refresh);
   window.addEventListener('beforeunload', event => {
-    if (editor && !canLeave()) { event.preventDefault(); event.returnValue = true; }
+    if ((editor && !canLeave()) || (!workspace.saving() && workspace.hasTypeChanges())) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
   });
   layout('toc');
-  return { show, reset, refresh, save, edit, handleMark, close, canLeave };
+  return { show, reset, refresh, save, edit, handleMark, close, canLeave, syncDraft };
 }

@@ -67,12 +67,32 @@ export async function createReader({
         }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
         else if (url.pathname === '/api/scan') return send(res, 200, await library.scanRange(body));
-        else if (url.pathname === '/api/roots') await library.addRoot(body.path);
-        else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id);
+        else if (url.pathname === '/api/roots/preview') return send(res, 200, await library.previewRemoval(body.id));
+        else if (url.pathname === '/api/history/list') return send(res, 200, library.archived());
+        else if (url.pathname === '/api/history/status') {
+          await library.writeQueue.catch(() => {});
+          return send(res, 200, { receipt: library.historyStatus(body).receipt, ...library.snapshot() });
+        } else if (url.pathname === '/api/history/clear') {
+          const receipt = await library.clearHistory(body.ids, body.operation ? body : undefined);
+          return send(res, 200, { ok: true, receipt, ...library.snapshot() });
+        }
+        else if (url.pathname === '/api/documents/recovery') return send(res, 200, library.recovery(body));
+        else if (url.pathname === '/api/documents/recover') await library.recover(body);
+        else if (url.pathname === '/api/documents/records') return send(res, 200, library.recordDetails(body.ids));
+        else if (url.pathname === '/api/documents/excerpt') return send(res, 200, await library.excerpt(body.id, body.previousId));
+        else if (url.pathname === '/api/documents/associate') await library.associate(body);
+        else if (url.pathname === '/api/roots') {
+          const recovered = await library.addRoot(body.path);
+          return send(res, 200, { ok: true, recovered, ...library.snapshot() });
+        }
+        else if (url.pathname === '/api/roots/remove') await library.removeRoot(body.id, body.signature);
         else if (url.pathname === '/api/hidden') return send(res, 200, { ok: true, hiddenFiles: await library.updateHidden(body.hidden, body.change) });
-        else if (url.pathname === '/api/preferences') await library.preferences(body);
+        else if (url.pathname === '/api/preferences') return send(res, 200, { ok: true, ...await library.preferences(body) });
         else if (url.pathname === '/api/progress') await library.progress(body);
         else return send(res, 404, { error: '接口不存在' });
+        if (['/api/roots/remove', '/api/documents/associate', '/api/documents/recover'].includes(url.pathname)) {
+          return send(res, 200, { ok: true, ...library.snapshot() });
+        }
         return send(res, 200, { ok: true });
       }
       if (req.method !== 'GET') return send(res, 405, { error: '不支持该方法' });
@@ -88,6 +108,8 @@ export async function createReader({
         });
       }
       if (url.pathname === '/api/bootstrap') {
+        // A reload can race the previous page's keepalive layout submission.
+        if (url.searchParams.has('pendingLayout')) await library.writeQueue.catch(() => {});
         return send(res, 200, {
           token,
           version: pkgVersion,
@@ -100,7 +122,8 @@ export async function createReader({
       }
       if (url.pathname === '/api/library') {
         if (url.searchParams.get('poll') === '1') {
-          return send(res, 200, await library.poll(url.searchParams.get('doc'), url.searchParams.get('since')));
+          const result = await library.poll(url.searchParams.get('doc'), url.searchParams.get('since'));
+          return send(res, 200, { ...result, preferences: library.state.preferences });
         }
         await library.scan();
         return send(res, 200, library.snapshot());

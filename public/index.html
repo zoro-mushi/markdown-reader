@@ -83,14 +83,22 @@
         <button id="doc-menu" title="更多文档操作" aria-label="更多文档操作" disabled></button>
       </div>
     </header>
-    <nav id="doc-tabs" aria-label="打开的文档" hidden><div id="tab-strip"></div><button id="tabs-list" title="全部标签"></button></nav>
+    <nav id="doc-tabs" aria-label="打开的文档" hidden><button id="home-tab">文档库</button><div id="tab-strip"></div><button id="tabs-list" title="全部标签"></button></nav>
     <div id="repair-bar" hidden><span>在正文中选中新的原文，随后预览并确认关联</span><button id="repair-cancel">取消</button></div>
     <div id="find-bar" class="find-bar" hidden>
       <label for="find-query">正文查找</label><input id="find-query" type="search" placeholder="输入关键词" autocomplete="off"><output id="find-count" aria-live="polite">0 / 0</output><button id="find-previous" aria-label="上一个结果">↑</button><button id="find-next" aria-label="下一个结果">↓</button><button id="find-results-toggle" aria-controls="search-pane">列表</button><button id="find-close" aria-label="关闭查找">×</button>
     </div>
     <div class="reading-layout">
       <div class="reading-column">
+      <div id="source-retry" role="status" hidden><span></span><button>立即重试</button></div>
+      <div id="source-change" role="status" hidden>
+        <span></span><button id="source-stay">留在原文</button><button id="source-open">打开新文件</button>
+      </div>
       <section id="reading-pane" class="reading-pane" aria-label="阅读区域" tabindex="-1">
+        <div id="library-home" class="empty-state" hidden>
+          <p class="eyebrow">文档库</p><h1>选择一篇文档</h1>
+          <div id="home-files"></div><button id="home-add">添加文件夹</button>
+        </div>
         <div id="empty-state" class="empty-state">
           <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
           <p class="eyebrow">一个安静的阅读空间</p><h1>知识留在文件里，<br>阅读回到内容上。</h1><p>添加存放 Markdown 的文件夹，即可开始阅读。<br>源文档保存后，这里的内容会自动更新。</p><button id="empty-add" class="primary">添加第一个文件夹 <span aria-hidden="true">↗</span></button><div class="empty-note">本地保存 · 无需转换 · 随时续读</div>
@@ -103,6 +111,11 @@
       <button id="reading-jump" hidden title="返回顶部" aria-label="返回顶部"></button>
       <div id="outline-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整章节目录宽度" aria-orientation="vertical" aria-controls="outline" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
       <aside id="outline" class="outline" aria-label="阅读侧栏" data-panel="toc">
+        <div id="draft-notice" hidden>
+          <span role="status"></span>
+          <button id="draft-stay">留在原文</button><button id="draft-copy">复制草稿</button>
+          <button id="draft-leave">返回文档库…</button>
+        </div>
         <div class="panel-tabs">
           <button data-panel-tab="toc">目录</button>
           <button data-panel-tab="annotations">标注</button>
@@ -128,17 +141,25 @@
                 <button data-width="auto">自适应</button><button data-width="fixed">固定上限</button><button data-width="fill">铺满</button>
               </div>
             </div>
-            <p id="type-hint"></p>
+            <small id="type-saved"></small>
+            <button id="type-reset">恢复默认</button>
           </div>
-          <footer><button id="type-reset">恢复默认</button><button id="type-apply" class="primary">应用排版</button></footer>
+          <footer>
+            <p id="type-hint" role="status"></p>
+            <div id="size-conflict" hidden><button id="size-adopt"></button><button id="size-keep"></button></div>
+            <button id="type-cancel">取消</button>
+            <button id="type-apply" class="primary">应用排版</button>
+          </footer>
         </section>
         <section id="bookmarks-pane" class="workspace-pane" hidden>
           <strong>文档书签</strong>
           <div class="workspace-scroll">
             <div class="segments" id="bookmark-scope"><button>本文</button><button>全部</button></div>
+            <div id="bookmark-review" hidden></div>
             <div id="bookmark-list"></div>
           </div>
-          <footer><small>按原文顺序排列</small><button id="bookmark-add" class="primary">＋ 当前位置</button></footer>
+          <footer id="bookmark-controls" hidden></footer>
+          <footer id="bookmark-footer"><small>按原文顺序排列</small><button id="bookmark-add" class="primary">＋ 当前位置</button></footer>
         </section>
         <section id="search-pane" aria-label="正文搜索结果" hidden></section>
         <div id="record-pane" hidden>
@@ -182,10 +203,17 @@
     <div id="image-stage"><img draggable="false" alt=""></div>
     <footer><button id="zoom-out" aria-label="缩小">−</button><output></output><button id="zoom-in" aria-label="放大">＋</button><button id="zoom-fit">适应</button><button id="zoom-actual">1:1</button><small>滚轮缩放 · 拖动平移 · Esc 退出</small></footer>
   </dialog>
+  <dialog id="records-dialog" aria-labelledby="records-title">
+    <div class="dialog-heading"><h2 id="records-title"></h2><button class="close-dialog" aria-label="关闭">×</button></div>
+    <div id="records-body"></div>
+    <p id="records-status" role="status"></p>
+    <div class="dialog-actions"><button id="records-cancel">取消</button><button class="primary" id="records-submit"></button></div>
+  </dialog>
   <dialog id="scan-dialog" aria-label="文档库扫描详情">
     <div class="dialog-heading"><h2>文档库扫描详情</h2><button class="close-dialog" aria-label="关闭">×</button></div>
     <p id="scan-result" role="status"></p>
     <div id="scan-stats"></div>
+    <div id="pending-records"></div>
     <label>优先扫描范围<select id="scan-range"></select></label>
     <p>优先收录所选范围，再扫描其余目录。达到上限时，其他文档可能暂时不可见。此设置影响本地服务的所有窗口，重启后恢复默认。不会删除原文或进度。</p>
     <button class="primary" id="scan-run">重新扫描</button>
@@ -207,8 +235,9 @@
     <p id="backup-counts"></p>
     <button class="primary" id="backup-json">导出全部 JSON</button>
     <button id="backup-md">导出当前文档标注 Markdown</button>
+    <button id="history-open">管理已移出文档库的记录</button>
     <hr>
-    <button id="restore-undo" hidden>撤销上次恢复</button>
+    <div class="record-row" id="restore-snapshot" hidden><div>上次成功恢复<small>撤销副本 · <span id="restore-time"></span></small></div><button id="restore-undo">撤销上次恢复</button></div>
     <h3>恢复预览</h3>
     <p>仅在本机读取 JSON，按文档 ID 和记录 ID 比对。选择文件仅预览，最后确认才会写入。</p>
     <input type="file" accept=".json,application/json" id="backup-file" aria-label="选择备份文件">
@@ -228,7 +257,7 @@
     <button id="menu-add">添加文件夹</button>
   </dialog>
   <dialog id="folder-dialog"><form id="folder-form"><div class="dialog-heading"><h2>添加文档文件夹</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。</p><button type="button" id="pick-folder" hidden>选择本地文件夹</button><label for="folder-path">文件夹完整路径</label><input id="folder-path" name="path" placeholder="例如 D:\Notes\Handbooks" required autocomplete="off"><p class="field-note">可从资源管理器地址栏复制路径后粘贴。</p><p id="folder-error" class="error" role="alert"></p><button type="submit" class="primary">添加并读取</button></form></dialog>
-  <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><button id="more-type">更多排版设置</button><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-error" class="error" role="alert"></p></dialog>
+  <dialog id="appearance-dialog"><div class="dialog-heading"><h2>阅读外观</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>选择舒适的底色与强调色，设置会自动保存。</p><fieldset><legend>页面明暗</legend><div class="choice-row" id="mode-choices"><button data-mode="light">☀ 浅色</button><button data-mode="dark">☾ 深色</button><button data-mode="system">跟随系统</button></div></fieldset><fieldset><legend>强调颜色</legend><div class="swatches"><button data-accent="blue" aria-label="靛蓝" title="靛蓝"><span></span>靛蓝</button><button data-accent="purple" aria-label="紫藤" title="紫藤"><span></span>紫藤</button><button data-accent="amber" aria-label="琥珀" title="琥珀"><span></span>琥珀</button><button data-accent="rose" aria-label="玫瑰" title="玫瑰"><span></span>玫瑰</button><button data-accent="slate" aria-label="石墨" title="石墨"><span></span>石墨</button></div></fieldset><fieldset><legend>正文字号</legend><div class="font-setting"><span>小</span><input id="font-size" type="range" min="16" max="24" step="1" aria-label="正文字号"><span>大</span><output id="font-label">18 px</output></div></fieldset><button id="more-type">更多排版设置</button><div class="appearance-preview">让阅读更从容。<br><a href="#" tabindex="-1">这是一处链接的颜色</a></div><p id="appearance-status" role="status">已保存</p><p id="appearance-error" class="error" role="alert"></p><button id="appearance-retry" hidden>重试保存</button><button id="appearance-revert" hidden>采用已保存值</button></dialog>
   <dialog id="hidden-dialog"><div class="dialog-heading"><h2>已隐藏的文档</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>这些文档已从左侧列表中隐藏，本地原文件完好无损。点击可恢复展示。</p><div id="hidden-list" class="hidden-list"></div><div class="dialog-actions"><button id="restore-all-hidden" class="primary">全部恢复展示</button></div></dialog>
   <dialog id="confirm-dialog"><div class="dialog-heading"><h2 id="confirm-title">确认操作</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" type="button">取消</button><button id="confirm-accept" class="primary" type="button">确定</button></div></dialog>
  <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="选中文本操作" hidden><button id="repair-preview">预览关联</button><span class="selection-toolbar-label">标记</span><button type="button" data-highlight-color="yellow" title="黄色高亮">黄</button><button type="button" data-highlight-color="green" title="绿色高亮">绿</button><button type="button" data-highlight-color="red" title="红色高亮">红</button><span class="selection-toolbar-divider" aria-hidden="true"></span><button type="button" data-selection-action="note">批注</button><button type="button" data-selection-action="cloze">挖空</button></div>

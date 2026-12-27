@@ -53,3 +53,22 @@ test('Malformed, duplicate or concurrently modified records cannot be overwritte
   assert.throws(() => store.change('annotations', 'book', original.id, null), /其他页面/);
   assert.equal(state.get('moye_annotations:book'), '[]');
 });
+
+for (const kind of ['annotations', 'clozes']) {
+  test(kind + ': rebase on unrelated edits without weakening same-ID or malformed data checks', () => {
+    const key = 'moye_' + kind + ':book';
+    const field = kind === 'annotations' ? 'note' : 'hint';
+    const other = { id: 'two', quote: '另一段' };
+    const { store, state } = fixture(JSON.stringify([original]));
+    store.load(kind, 'book');
+    const latest = { version: 9, [kind]: [original, other] };
+    state.set(key, JSON.stringify(latest));
+    store.change(kind, 'book', original.id, { [field]: '新稿' });
+    assert.deepEqual(JSON.parse(state.get(key)), { version: 9, [kind]: [{ ...original, [field]: '新稿' }, other] });
+    state.set(key, JSON.stringify([original, { ...other, [field]: '对方' }]));
+    assert.throws(() => store.change(kind, 'book', 'two', { [field]: '我方' }), /其他页面/);
+    state.set(key, JSON.stringify([original, null]));
+    assert.throws(() => store.change(kind, 'book', 'new', { id:'new', quote:'新' }));
+    assert.deepEqual(JSON.parse(state.get(key)), [original, null]);
+  });
+}

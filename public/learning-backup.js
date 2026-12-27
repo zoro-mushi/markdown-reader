@@ -1,12 +1,12 @@
 import { validBookmark } from './bookmarks.js';
-import { planRestore, commitRestore, undoRestore, undoKey } from './restore.js';
+import { planRestore, commitRestore, undoRestore, undoKey, recoverRestore, exclusiveRestore } from './restore.js';
 
 const $ = selector => document.querySelector(selector);
 const format = 'moye-learning';
 const keys = /^moye_(?:(annotations|clozes|bookmarks):(.+)|(favorites|recent))$/;
 const label = { bookmarks: '书签', annotations: '标注', clozes: '挖空', favorites: '收藏', recent: '最近阅读' };
 
-function rowsOf(key, value) {
+export function rowsOf(key, value) {
   const match = typeof key === 'string' && keys.exec(key);
   if (!match) throw new Error('备份含无关存储项');
   const [, kind, doc, list] = match;
@@ -97,6 +97,10 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
+export async function recoverLearning() {
+  return exclusiveRestore(() => recoverRestore(localStorage, rowsOf));
+}
+
 export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored }) {
   const dialog = $('#backup-dialog');
   const input = $('#backup-file');
@@ -105,28 +109,46 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
   const json = $('#backup-json');
   let request = 0;
   const flow = $('#restore-flow'), undo = $('#restore-undo');
+  function showSnapshot() {
+    const box = $('#restore-snapshot');
+    try {
+      const raw = localStorage.getItem(undoKey);
+      const time = JSON.parse(raw)?.savedAt;
+      box.hidden = !raw;
+      $('#restore-time').textContent = time ? new Date(time).toLocaleString('zh-CN') : '旧版副本，时间未知';
+    } catch { box.hidden = true; }
+  }
+  window.addEventListener('storage', event => {
+    if (dialog.open && event.key === undoKey) showSnapshot();
+  });
   function reset() {
     request++;
+    result.classList.remove('error');
     flow.replaceChildren();
     input.value = result.textContent = '';
-    try { undo.hidden = !localStorage.getItem(undoKey); }
-    catch { undo.hidden = true; }
+    showSnapshot();
   }
   undo.onclick = async () => {
     if (!canRestore()) return;
     let snapshot;
     try { snapshot = localStorage.getItem(undoKey); }
     catch { result.textContent = '无法读取撤销副本'; return; }
-    if (!await confirmInApp('恢复上次合并前的学习记录？如果这些记录又被修改，将停止撤销。', {
+    if (!await confirmInApp('恢复到上次合并前的副本（' + $('#restore-time').textContent + '）？如果记录又被修改，将停止撤销。', {
       title: '撤销上次恢复', confirmText: '确认撤销'
     })) return;
     try {
-      if (snapshot !== localStorage.getItem(undoKey)) throw new Error('副本已变化，请重新核对。');
-      undoRestore(localStorage, rowsOf);
+      await exclusiveRestore(() => {
+        if (snapshot !== localStorage.getItem(undoKey)) throw new Error('副本已变化，请重新核对。');
+        undoRestore(localStorage, rowsOf);
+      });
       reset();
       restored();
       result.textContent = '已撤销恢复。';
-    } catch (error) { result.textContent = error.message; }
+    } catch (error) {
+      result.classList.add('error');
+      result.textContent = error.message;
+      result.scrollIntoView({ block: 'nearest' });
+    }
   };
   for (const id of ['#backup-open', '#menu-backup']) {
     const button = $(id);
@@ -160,6 +182,7 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
     } catch { result.textContent = '无法导出当前标注，请检查记录。'; }
   };
   input.onchange = async () => {
+    result.classList.remove('error');
     flow.replaceChildren();
     const ticket = ++request;
     const file = input.files[0];
@@ -260,8 +283,9 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
       if (step === 1) flow.append(node('p', '跳过重复、未匹配、超限及保留本地的记录。勾选冲突项后，下一步将重新统计。'));
       if (step === 3) {
         input.value = '';
+        result.classList.remove('error');
         result.textContent = '已完成恢复。可撤销上次合并。';
-        undo.hidden = false;
+        showSnapshot();
         button('完成', () => dialog.close(), true);
         return;
       }
@@ -275,9 +299,9 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
         button('上一步', () => draw(0));
         button('继续', () => draw(2), true);
       } else {
-        flow.append(node('p', changes.length ? '写入前将备份涉及的存储项，替换上一次撤销副本。备份失败将停止导入。建议先导出全部 JSON。' : '没有需要写入的记录。'));
+        flow.append(node('p', changes.length ? '先创建临时副本，合并成功后才替换上一次撤销副本。备份失败将停止导入。建议先导出全部 JSON。' : '没有需要写入的记录。'));
         button('上一步', () => draw(1));
-        button('备份并恢复', async () => {
+        const submit = button('备份并恢复', async () => {
           if (!canRestore()) return;
           if (!await confirmInApp('确认将以上变更写入当前浏览器？原始 Markdown 不会改变。', {
             title: '确认恢复学习记录', confirmText: '确认写入'
@@ -285,16 +309,25 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
           try {
             const ids = new Set(model.files.map(f => f.id));
             if (ids.size !== known.size || [...known.keys()].some(id => !ids.has(id))) throw new Error('文档库已变化，请重新预览。');
-            commitRestore(localStorage, changes, before);
+            submit.disabled = true;
+            result.textContent = '正在创建临时副本并合并学习记录…';
+            await exclusiveRestore(() => {
+              if (ticket !== request || !dialog.open) throw new Error('操作已取消。');
+              commitRestore(localStorage, changes, before);
+            });
           } catch (error) {
+            result.classList.add('error');
             result.textContent = '恢复已停止。' + error.message;
-            try { undo.hidden = !localStorage.getItem(undoKey); } catch { undo.hidden = true; }
+            showSnapshot();
+            submit.disabled = false;
+            submit.textContent = '重试合并';
             result.scrollIntoView({ block: 'nearest' });
             return;
           }
           restored();
           draw(3);
-        }, true).disabled = !changes.length;
+        }, true);
+        submit.disabled = !changes.length;
       }
       flow.scrollIntoView({ block: 'nearest' });
     }

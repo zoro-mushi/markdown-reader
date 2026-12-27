@@ -1,3 +1,4 @@
+import { initRecords } from './records.js';
 import { initScan } from './scan.js';
 import { initWorkspace } from './workspace.js';
 import { initNavigation } from './navigation.js';
@@ -6,7 +7,7 @@ import { copyFeedback, resetCopyFeedback } from './copy-feedback.js';
 import { initReadingJump } from './reading-jump.js';
 import { initTree } from './library-tree.js';
 import { initDiagrams } from './diagrams.js';
-import { initBackup } from './learning-backup.js';
+import { initBackup, recoverLearning } from './learning-backup.js';
 import { readingPosition } from './reading-position.js';
 import { searchRuns, nearestMatch } from './document-search.js';
 import { initTableCopy } from './table-copy.js';
@@ -48,7 +49,11 @@ function saveBrowserPreference(key, value) {
     setStorageWarning(key, '浏览器未能保存阅读偏好，本次调整仅在当前页面有效；请检查存储权限或可用空间');
   }
 }
+let recoveryNotice;
+try { recoveryNotice = await recoverLearning(); }
+catch { setStorageWarning('restore', '未能检查恢复副本，请检查浏览器存储权限和可用空间后重新打开。'); }
 const model = {
+  detachedDraft: false,
   token: '',
   files: [],
   roots: [],
@@ -109,9 +114,10 @@ function toast(message, action) {
   toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5000 : 3500);
 }
 let confirmationResolve = null;
-function confirmInApp(message, { title = '确认操作', confirmText = '确定' } = {}) {
+function confirmInApp(message, { title = '确认操作', confirmText = '确定', cancelText = '取消' } = {}) {
   const dialog = $('#confirm-dialog');
   if (dialog.open) return Promise.resolve(false);
+  $('#confirm-cancel').textContent = cancelText;
   $('#confirm-title').textContent = title;
   $('#confirm-message').textContent = message;
   $('#confirm-accept').textContent = confirmText;
@@ -119,7 +125,7 @@ function confirmInApp(message, { title = '确认操作', confirmText = '确定' 
   return new Promise(resolve => {
     confirmationResolve = resolve;
     dialog.showModal();
-    $('#confirm-accept').focus();
+    (['继续试排', '继续编辑'].includes(cancelText) ? $('#confirm-cancel') : $('#confirm-accept')).focus();
   });
 }
 async function api(route, values) {
@@ -179,6 +185,9 @@ function svgIcon(name, className = '') {
 const { capturePosition, restorePosition } = readingPosition(article, pane, model);
 const refreshSidebarWidths = initSidebarWidths(loadBrowserPreference, saveBrowserPreference, capturePosition, restorePosition);
 const tabPositions = new Map();
+// A newly associated file can be too short to display the stored percentage.
+// Do not replace that record just because the reader restored its viewport.
+let restoredScroll = null;
 const { renderLibrary, ensureDocumentVisible, selectFile } = initTree({
   model, element, svgIcon, openDocument, saveBrowserPreference, hideDocument, removeRootFolder,
   treeStar: id => tools.favorites.star(id, true)
@@ -236,16 +245,170 @@ function applyPreferences() {
   document.querySelectorAll('#mode-choices button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   document.querySelectorAll('.swatches button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.accent === accent)));
 }
-function updatePreferences(values) {
+let savedPreferences, preferenceRevision = 0;
+const layoutKey = 'moye_pending_layout';
+let leavingPage = false;
+window.addEventListener('pagehide', () => { leavingPage = true; flushOnLeave(); });
+window.addEventListener('pageshow', () => { leavingPage = false; });
+function pendingLayout() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(layoutKey));
+    if (value?.layout && Date.now() - value.time < 60000) return value;
+  } catch { /* Storage may be disabled. Keep the immediate server write available. */ }
+}
+function clearPendingLayout() {
+  try { sessionStorage.removeItem(layoutKey); } catch { /* No tab storage. */ }
+}
+let appearance = {}, writingPreferences, preferenceSequence = 0;
+const queuedPreferenceWrites = new Set();
+const appearancePrefix = 'moye_pending_appearance:';
+const appearanceKey = appearancePrefix + crypto.randomUUID();
+// Continue the sequence across a reload. Fresh windows (including duplicated
+// tabs with copied session storage) must start an independent writer.
+const writerKey = 'moye_preference_writer';
+let preferenceWriter = crypto.randomUUID();
+try {
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    const prior = JSON.parse(sessionStorage.getItem(writerKey));
+    if (typeof prior?.writer === 'string' && Number.isSafeInteger(prior.sequence) && prior.sequence > 0) {
+      preferenceWriter = prior.writer;
+      preferenceSequence = prior.sequence;
+    }
+  } else sessionStorage.removeItem(writerKey);
+} catch { /* Page-local ordering still works without session storage. */ }
+const appearanceStatus = $('#appearance-status');
+const retryAppearance = $('#appearance-retry'), revertAppearance = $('#appearance-revert');
+let outstanding = {}, recoveryKeys = [];
+
+function forgetAppearance() {
+  try {
+    for (const key of recoveryKeys) localStorage.removeItem(key);
+    localStorage.removeItem(appearanceKey);
+  } catch { /* A later bootstrap will verify any remaining marker. */ }
+  recoveryKeys = [];
+  outstanding = {};
+  retryAppearance.hidden = revertAppearance.hidden = true;
+  $('#appearance-error').textContent = '';
+  appearanceStatus.textContent = '已保存';
+}
+function reconcileAppearance(saved) {
+  for (const key of Object.keys(outstanding)) {
+    if (saved[key] === outstanding[key]) delete outstanding[key];
+  }
+  if (!Object.keys(outstanding).length && !Object.keys(appearance).length && !writingPreferences) forgetAppearance();
+}
+// Each departing window records only its own unconfirmed fields. Never replay
+// a previous window's stale snapshot automatically over a newer server value.
+function readAppearance() {
+  try {
+    const latest = {};
+    for (const key of Object.keys(localStorage).filter(k => k.startsWith(appearancePrefix))) {
+      const item = JSON.parse(localStorage.getItem(key));
+      if (!item?.changes || Date.now() - item.time > 86400000) { localStorage.removeItem(key); continue; }
+      recoveryKeys.push(key);
+      for (const field of ['mode', 'accent', 'fontSize']) {
+        if (Object.hasOwn(item.changes, field) && item.time >= (latest[field] || 0)) {
+          latest[field] = item.time;
+          outstanding[field] = item.changes[field];
+        }
+      }
+    }
+  } catch { /* Site storage may be unavailable. */ }
+}
+function flushOnLeave() {
+  if (Object.keys(outstanding).length) {
+    saveBrowserPreference(appearanceKey, JSON.stringify({ time: Date.now(), changes: outstanding }));
+  }
+  // A queued callback may never run once this page is discarded.
+  for (const send of queuedPreferenceWrites) send();
+  if (Object.keys(appearance).length) flushAppearance();
+}
+revertAppearance.onclick = () => { forgetAppearance(); receivePreferences(savedPreferences); };
+retryAppearance.onclick = () => updatePreferences(outstanding);
+
+function receivePreferences(saved, submitted) {
   const position = capturePosition();
+  savedPreferences = saved;
+  reconcileAppearance(saved);
+  model.preferences = { ...saved, ...appearance };
+  applyPreferences();
+  workspace.syncSaved(submitted);
+  if (position) { restorePosition(position); updateProgress(); }
+}
+function writePreferences(body) {
+  ++preferenceRevision;
+  const sequence = ++preferenceSequence;
+  const order = { writer: preferenceWriter, sequence };
+  try { sessionStorage.setItem(writerKey, JSON.stringify(order)); } catch { /* Keep the in-memory order. */ }
+  let sent;
+  function send() {
+    queuedPreferenceWrites.delete(send);
+    return sent ||= api('preferences', { ...body, ...order });
+  }
+  if (writingPreferences && !leavingPage) queuedPreferenceWrites.add(send);
+  const request = writingPreferences && !leavingPage ? writingPreferences.then(send, send) : send();
+  writingPreferences = request;
+  return request.finally(() => {
+    if (writingPreferences === request) writingPreferences = null;
+    ++preferenceRevision;
+  });
+}
+async function saveLayout(changes, expectedFontSize, submitted) {
+  clearTimeout(preferenceTimer);
+  const queued = appearance;
+  appearance = {};
+  const patch = { ...queued, ...changes };
+  try { sessionStorage.setItem(layoutKey, JSON.stringify({ ...changes, time: Date.now() })); }
+  catch { /* A keepalive request still submits the layout. */ }
+  try {
+    const result = await writePreferences({ changes: patch, expectedFontSize: changes.fontSize === undefined ? undefined : expectedFontSize });
+    if (!result.conflict && changes.fontSize !== undefined) delete outstanding.fontSize;
+    receivePreferences(result.preferences, result.conflict ? null : submitted);
+    if (result.conflict) throw new Error('请先确认字号。');
+  } catch (error) {
+    if (Object.keys(queued).length) appearanceFailure(error);
+    throw error;
+  } finally {
+    if (!leavingPage) clearPendingLayout();
+  }
+}
+function appearanceFailure(error) {
+  receivePreferences(savedPreferences);
+  if (!Object.keys(outstanding).length) return;
+  retryAppearance.hidden = revertAppearance.hidden = false;
+  const labels = { light: '浅色', dark: '深色', system: '跟随系统', blue: '靛蓝', purple: '紫藤', rose: '玫瑰', amber: '琥珀', slate: '石墨' };
+  const values = Object.entries(outstanding).map(([key, value]) => key === 'fontSize' ? value + ' px' : labels[value]);
+  appearanceStatus.textContent = '保存未确认';
+  $('#appearance-error').textContent = '待重试　' + values.join(' · ') + '。当前显示已保存值。' + error.message;
+  if (!$('#appearance-dialog').open) toast('外观尚未确认保存，请打开阅读外观核对。');
+}
+async function flushAppearance() {
+  clearTimeout(preferenceTimer);
+  const changes = appearance;
+  appearance = {};
+  if (!Object.keys(changes).length) return;
+  appearanceStatus.textContent = '正在保存…';
+  try {
+    const result = await writePreferences({ changes });
+    receivePreferences(result.preferences);
+    if (!writingPreferences && !Object.keys(appearance).length && Object.keys(outstanding).length) {
+      appearanceFailure(new Error('请核对其余修改。'));
+    }
+  } catch (error) {
+    if (!writingPreferences && !Object.keys(appearance).length) appearanceFailure(error);
+  }
+}
+function updatePreferences(values) {
+  retryAppearance.hidden = revertAppearance.hidden = true;
+  appearanceStatus.textContent = '等待保存';
+  const position = capturePosition();
+  Object.assign(appearance, values);
+  Object.assign(outstanding, values);
   Object.assign(model.preferences, values);
   applyPreferences();
   if (position) { restorePosition(position); updateProgress(); }
   clearTimeout(preferenceTimer);
-  preferenceTimer = setTimeout(async () => {
-    try { await api('preferences', model.preferences); $('#appearance-error').textContent = ''; }
-    catch (error) { $('#appearance-error').textContent = '保存失败：' + error.message; toast('外观保存失败：' + error.message); }
-  }, 150);
+  preferenceTimer = setTimeout(flushAppearance, 150);
 }
 systemTheme.addEventListener('change', applyPreferences);
 $('#mode-choices').addEventListener('click', event => { const button = event.target.closest('[data-mode]'); if (button) updatePreferences({ mode: button.dataset.mode }); });
@@ -253,14 +416,16 @@ $('.swatches').addEventListener('click', event => { const button = event.target.
 $('#font-size').addEventListener('input', event => updatePreferences({ fontSize: Number(event.target.value) }));
 $('#appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
 document.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
-$('#confirm-cancel').addEventListener('click', () => $('#confirm-dialog').close('cancel'));
-$('#confirm-accept').addEventListener('click', () => $('#confirm-dialog').close('confirm'));
-$('#confirm-dialog').addEventListener('close', () => {
+function finishConfirmation(accepted) {
   const resolve = confirmationResolve;
   confirmationResolve = null;
-  const accepted = $('#confirm-dialog').returnValue === 'confirm';
-  $('#confirm-dialog').returnValue = '';
+  $('#confirm-dialog').close();
   resolve?.(accepted);
+}
+$('#confirm-cancel').addEventListener('click', () => finishConfirmation(false));
+$('#confirm-accept').addEventListener('click', () => finishConfirmation(true));
+$('#confirm-dialog').addEventListener('close', event => {
+  if (!event.target.open) finishConfirmation(false);
 });
 const annotationColorLabels = { yellow: '黄色', green: '绿色', red: '红色' };
 function displayQuote(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
@@ -531,16 +696,13 @@ function renderReadingDecorations() {
 }
 const workspace = initWorkspace({
   model, article, pane, svgIcon, toast, confirmInApp, capturePosition, restorePosition, updateProgress,
-  openDocument, updatePreferences, panel: () => readingPanel
+  openDocument, saveLayout, panel: () => readingPanel
 });
 const readingPanel = initReadingPanel({
   workspace,
-  model, store, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
+  model, store, locateRecord, article, pane, tools, toast, confirmInApp, svgIcon, element, displayQuote,
   capturePosition, restorePosition, refreshSidebarWidths, updateProgress, closeFind, results: chapters.results,
   createAnnotationRecord, createClozeRecord, renderReadingDecorations, hideSelectionToolbar
-});
-document.addEventListener('reader-navigate', event => {
-  if (!readingPanel.canLeave()) event.preventDefault();
 });
 function clearBrowserSelection() {
   const selection = window.getSelection();
@@ -586,23 +748,29 @@ function saveDirectHighlight(color) {
   renderReadingDecorations();
   toast(`${annotationColorLabels[color]}高亮已保存`);
 }
-function showFolderDialog() { $('#folder-error').textContent = ''; $('#folder-dialog').showModal(); $('#folder-path').focus(); }
+function showFolderDialog() { $('#folder-form [type=submit]').textContent = '添加并读取'; $('#folder-error').textContent = ''; $('#folder-dialog').showModal(); $('#folder-path').focus(); }
 $('#add-folder').addEventListener('click', showFolderDialog);
 $('#empty-add').addEventListener('click', showFolderDialog);
+$('#home-add').addEventListener('click', showFolderDialog);
 $('#folder-form').addEventListener('submit', async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('[type=submit]');
   button.disabled = true;
+  $('#folder-error').textContent = '';
   button.textContent = '正在读取…';
   try {
     const folder = $('#folder-path').value.trim().replace(/^"|"$/g, '');
-    await api('roots', { path: folder });
+    const data = await api('roots', { path: folder });
     $('#folder-dialog').close();
-    await refreshLibrary();
-    toast('文件夹已添加，文档会自动更新');
+    await updateLibrary(data);
+    toast(data.recovered ? '已重新收录 ' + data.recovered + ' 篇文档，沿用原阅读记录。' : '文件夹已添加，文档会自动更新');
     if (!model.current && model.files.length) await openDocument(model.files[0].id);
-  } catch (error) { $('#folder-error').textContent = error.message; }
-  finally { button.disabled = false; button.textContent = '添加并读取'; }
+  } catch (error) {
+    $('#folder-error').textContent = '添加失败。' + error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = $('#folder-error').textContent ? '重试添加' : '添加并读取';
+  }
 });
 
 let visibilityPending = false;
@@ -622,6 +790,7 @@ async function setHidden(id, hide) {
     model.hiddenFiles = result.hiddenFiles ?? [...hidden];
     model.libraryKey = '';
     renderLibrary();
+    if (!model.current) renderHome();
     tools.refreshTabs();
     tools.favorites.sync();
     if ($('#hidden-dialog').open) {
@@ -667,28 +836,9 @@ function renderHiddenDialog() {
   }
 }
 
-async function removeRootFolder(root) {
-  const ok = await confirmInApp(`确定从阅读器移除文件夹“${root.name}”吗？\n\n提示：本地源文件完整保留，不会被删除。`, { title: '移除文档文件夹', confirmText: '移除' });
-  if (!ok) return;
-  try {
-    await api('roots/remove', { id: root.id });
-    toast(`已从阅读器移除文件夹“${root.name}”`);
-    if (model.current && model.current.rootId === root.id) {
-      model.current = null;
-      jump.update();
-      tools.sync();
-      model.annotations = [];
-      model.clozes = [];
-      readingPanel.reset();
-      updateReadingCounts();
-      $('#document-view').hidden = true;
-      $('#empty-state').hidden = false;
-      chapters.render([]);
-      $('#breadcrumb').textContent = '你的私人阅读空间';
-    }
-    await refreshLibrary();
-  } catch (err) {
-    toast(`移除失败：${err.message}`);
+function removeRootFolder(root) {
+  if ((!model.loading || refreshing) && readingPanel.canLeave()) {
+    records.remove(root, workspace.hasTypeChanges() ? model.current?.path : null);
   }
 }
 
@@ -713,7 +863,7 @@ function writePosition(position) {
   const send = async () => {
     if (tabPositions.get(id) !== position) return;
     try {
-      await api('progress', { id, anchor, quote, offset, ratio, background: id !== model.current?.id });
+      await api('progress', { id, path: position.path, anchor, quote, offset, ratio, background: id !== model.current?.id });
       unsaved.delete(id);
     } catch (error) {
       unsaved.set(id, { position, message: error.message });
@@ -725,7 +875,18 @@ function writePosition(position) {
   return job.finally(() => { if (saving.get(id) === job) saving.delete(id); });
 }
 function persistPosition(position = capturePosition()) {
-  if (!position || restoring) return;
+  if (!position || restoring || workspace.reviewing()) return;
+  if (!model.files.some(file => file.id === position.id)) return;
+  // Anchor entries have their own snapshots. A popstate already points at
+  // the destination, so never attach the outgoing document to that entry.
+  const entry = history.state;
+  if (entry?.id === position.id && entry.readerIndex === historyIndex &&
+      (entry.position || location.hash) && !workspace.hasTypeChanges()) {
+    history.replaceState({ ...entry, position }, '');
+  }
+  if (restoredScroll?.id === position.id && restoredScroll.top === pane.scrollTop) return;
+  restoredScroll = null;
+  position.path = model.current?.path;
   tabPositions.set(position.id, position);
   return writePosition(position);
 }
@@ -781,32 +942,130 @@ function rememberDocument(id, hash = '', replace = false) {
     }
     historyIndex++;
   }
-  history[replace ? 'replaceState' : 'pushState']({ readerIndex: historyIndex, id }, '', url);
+  const fromHome = !replace && history.state?.home === true;
+  history[replace ? 'replaceState' : 'pushState']({ readerIndex: historyIndex, id, fromHome }, '', url);
 }
-async function openDocument(id, { refresh = false, hash = '', fromHistory = false } = {}) {
-  if (!refresh && !model.loading && model.current?.id === id) {
+const sourceNotice = $('#source-retry'), retrySource = sourceNotice.querySelector('button');
+const changeNotice = $('#source-change'), openSource = $('#source-open'), staySource = $('#source-stay');
+let replacementId;
+function replacementForCurrent() {
+  if (!model.current || model.files.some(file => file.id === model.current.id)) return;
+  return model.files.find(file => file.path === model.current.path);
+}
+function showReplacement(file, failed = false) {
+  if (replacementId !== file.id) {
+    replacementId = file.id;
+    staySource.hidden = false;
+  }
+  sourceNotice.hidden = true;
+  changeNotice.hidden = false;
+  changeNotice.querySelector('span').textContent = failed ? '新文件暂时无法读取，原文和试排仍保留。' :
+    (staySource.hidden ? '正在阅读替换前的内容。' : '同一路径已换成另一份文件。') +
+    file.relativePath + ' · 原文与新文件分别保留阅读进度。' + (workspace.saving() ? '排版保存中，请稍候。' : '');
+  openSource.textContent = failed ? '重试读取' : '打开新文件';
+  openSource.disabled = workspace.saving() || model.loading;
+}
+staySource.onclick = () => {
+  staySource.hidden = true;
+  changeNotice.querySelector('span').textContent = '正在阅读替换前的内容，阅读位置和试排已保留。';
+};
+openSource.onclick = () => {
+  if (replacementId && !model.loading) openDocument(replacementId);
+};
+let refreshing = false, readFailures = 0;
+function clearSourceNotice() {
+  replacementId = null;
+  changeNotice.hidden = true;
+  sourceNotice.hidden = true;
+  readFailures = 0;
+}
+retrySource.onclick = () => {
+  if (model.current && !model.loading && !isSelectionEditorOpen() && !workspace.reviewing()) {
+    openDocument(model.current.id, { refresh: true });
+  }
+};
+
+function needsTypeConfirmation() {
+  return model.current && workspace.hasTypeChanges();
+}
+function confirmLeave(id, closing) {
+  if (!id) return confirmInApp('返回文档库将放弃尚未应用的试排，已保存的排版和阅读位置会保留。', {
+    title: '返回文档库？', cancelText: '继续试排', confirmText: '放弃并返回'
+  });
+  if (id === replacementId && !closing) return confirmInApp('打开新文件将放弃尚未应用的试排。原文进度不会写入新文件。', {
+    title: '打开同路径的新文件？', cancelText: '留在原文', confirmText: '放弃并切换'
+  });
+  const target = model.files.find(file => file.id === id)?.relativePath || id;
+  return confirmInApp('当前阅读 ' + model.current.relativePath + '（' + $('#progress-label').textContent +
+    '）。' + (closing ? '将关闭 ' + closing : '将切换到 ' + target) +
+    '。继续将放弃尚未应用的试排，已保存的排版不变。', {
+    title: closing ? '关闭标签？' : '切换文档？', cancelText: '继续试排',
+    confirmText: closing ? '放弃并关闭' : '放弃并切换'
+  });
+}
+async function openDocument(id, { refresh = false, hash = '', fromHistory = false, closing, commitTabs } = {}) {
+  if (!refresh && (!model.loading || refreshing) && model.current?.id === id) {
     if (fromHistory && history.state?.position) restorePosition(history.state.position);
     else if (hash) goToAnchor(hash, !fromHistory);
     document.body.classList.remove('library-mobile');
     return;
   }
-  if (!readingPanel.canLeave()) return;
+  const keepType = refresh && model.current?.id === id && workspace.editingType();
+  const replacing = !refresh && replacementForCurrent()?.id === id;
+  if (!keepType && !readingPanel.canLeave()) return;
+  if (!refresh && !fromHistory && needsTypeConfirmation() && !await confirmLeave(id, closing)) return;
+  if (replacing && replacementForCurrent()?.id !== id) return toast('文件再次变化，请核对最新文件。');
+  if (!refresh) {
+    workspace.cancelReview();
+    if (!replacing) clearSourceNotice();
+  }
   const sequence = ++model.loadSequence;
   if (!refresh) { clearTimeout(progressTimer); await persistPosition(); }
-  if (sequence !== model.loadSequence) return;
+  // A fast Forward can return to the still-visible document during the progress write.
+  if (sequence !== model.loadSequence || (fromHistory && history.state?.id && history.state.id !== id)) return;
   const previous = refresh ? currentMatch() : null;
-  const position = refresh ? capturePosition() : tabPositions.get(id);
-  readingPanel.reset();
+  let position = refresh ? capturePosition() : tabPositions.get(id);
+  if (!refresh && !replacing) readingPanel.reset();
+  if (replacing) openSource.disabled = true;
   hideSelectionToolbar();
   model.loading = true;
+  refreshing = refresh;
+  retrySource.disabled = true;
+  retrySource.textContent = '重试中…';
   try {
-    const data = await api(`document?id=${encodeURIComponent(id)}`);
+    let data;
+    try {
+      data = await api(`document?id=${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (replacing) {
+        const file = replacementForCurrent();
+        if (sequence === model.loadSequence && file?.id === id) showReplacement(file, true);
+        return;
+      }
+      if (!refresh || model.current?.id !== id) throw error;
+      if (sequence !== model.loadSequence) return;
+      sourceNotice.querySelector('span').textContent =
+        '当前显示上次成功读取的内容。读取失败 ' + (++readFailures) + ' 次，将自动重试。';
+      sourceNotice.hidden = false;
+      return;
+    }
     if (sequence !== model.loadSequence) return;
+    if (replacing) {
+      if (replacementForCurrent()?.id !== id) return;
+      readingPanel.reset();
+    }
+    if (refresh) {
+      if (isSelectionEditorOpen() || workspace.reviewing()) return;
+      position = capturePosition();
+      if (!workspace.editingType()) readingPanel.reset();
+    }
+    clearSourceNotice();
     restoring = true;
     model.current = data;
     jump.update();
     loadReadingRecords(data.id);
     $('#empty-state').hidden = true;
+    $('#library-home').hidden = true;
     $('#document-view').hidden = false;
     article.innerHTML = data.html;
     for (const formula of article.querySelectorAll('eq, eqn')) {
@@ -816,6 +1075,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     prepareTables();
     $('#breadcrumb').textContent = data.relativePath.split(/[/\\]/).join('  ›  ');
     $('#breadcrumb').title = data.path;
+    commitTabs?.();
     tools.sync(!refresh);
     $('#document-update').textContent = refresh ? '已同步最新内容' : '与源文件保持同步';
     document.title = `${data.title} · 鎏页`;
@@ -834,11 +1094,13 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     if (fromHistory && history.state?.position?.id === id) restorePosition(history.state.position);
     else if (hash) goToAnchor(hash);
     else restorePosition(position || data.progress);
+    restoredScroll = data.progress && model.associated?.has(id) && !hash ? { id, top: pane.scrollTop } : null;
     restoring = false;
     updateProgress();
     if (!$('#find-bar').hidden) searchDocument(previous);
     await persistPosition();
-    if (refresh) toast('源文档已更新，阅读位置已恢复');
+    if (keepType && workspace.editingType()) workspace.sourceUpdated();
+    else if (refresh) toast('源文档已更新，阅读位置已恢复');
   } catch (error) {
     if (sequence !== model.loadSequence) return;
     model.current = null;
@@ -850,13 +1112,21 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     updateReadingCounts();
     article.replaceChildren(element('h1', '', '暂时无法打开文档'), element('p', '', error.message));
     $('#empty-state').hidden = true;
+    $('#library-home').hidden = true;
     $('#document-view').hidden = false;
     chapters.render([]);
     $('#breadcrumb').textContent = '文档不可访问';
     $('#breadcrumb').title = '';
     renderLibrary();
     toast(error.message);
-  } finally { if (sequence === model.loadSequence) { restoring = false; model.loading = false; } }
+  } finally {
+    if (sequence === model.loadSequence) {
+      restoring = refreshing = model.loading = false;
+      retrySource.disabled = false;
+      openSource.disabled = workspace.saving();
+      retrySource.textContent = '立即重试';
+    }
+  }
 }
 article.addEventListener('click', async event => {
   const copy = event.target.closest('.copy-code');
@@ -879,16 +1149,70 @@ article.addEventListener('click', async event => {
     event.preventDefault(); goToAnchor(url.hash.slice(1), true);
   }
 });
-window.addEventListener('popstate', event => {
+// Restore the original entry before asking. Replay only the approved traversal.
+// Only traverse entries from this document. A new push automatically drops
+// the old forward branch, and the browser may evict the oldest entries.
+function skipUnavailable(next) {
+  const direction = Math.sign(next - historyIndex);
+  const nav = window.navigation;
+  if (nav?.currentEntry) {
+    const entries = nav.entries();
+    const start = nav.currentEntry.index;
+    for (let i = start + direction; entries[i]?.sameDocument; i += direction) {
+      const url = new URL(entries[i].url);
+      if (url.pathname !== '/') break;
+      const target = url.searchParams.get('doc');
+      if (!target || model.files.some(file => file.id === target)) {
+        history.go(i - start);
+        return;
+      }
+    }
+  }
+  history.go(historyIndex - next);
+}
+let historyPrompt, approvedIndex;
+window.addEventListener('popstate', async event => {
   const id = new URLSearchParams(location.search).get('doc') || event.state?.id;
-  if (!id) return;
   const next = event.state?.readerIndex;
-  if (next !== historyIndex && !readingPanel.canLeave()) {
-    if (Number.isInteger(next) && next !== historyIndex) history.go(historyIndex - next);
-    else if (model.current) rememberDocument(model.current.id, '', true);
+  if (historyPrompt) {
+    if (next !== historyIndex) {
+      history.go(historyIndex - next);
+      return;
+    }
+    if (historyPrompt.asking) return;
+    historyPrompt.asking = true;
+    const target = historyPrompt;
+    const accepted = await confirmLeave(target.id);
+    historyPrompt = null;
+    if (accepted) {
+      approvedIndex = target.index;
+      history.go(target.index - historyIndex);
+    }
     return;
   }
+  const approved = Number.isInteger(next) && approvedIndex === next;
+  approvedIndex = null;
+  if (Number.isInteger(next) && next !== historyIndex && id &&
+      id !== model.current?.id && !model.files.some(file => file.id === id)) {
+    skipUnavailable(next);
+    return;
+  }
+  if (next !== historyIndex && id !== model.current?.id && !approved) {
+    const allowed = readingPanel.canLeave();
+    if (!allowed || needsTypeConfirmation()) {
+      if (Number.isInteger(next)) {
+        if (allowed) historyPrompt = { id, index: next };
+        history.go(historyIndex - next);
+      } else if (model.current) rememberDocument(model.current.id, '', true);
+      return;
+    }
+  }
   if (Number.isInteger(next)) historyIndex = next;
+  if (!id || (id !== model.current?.id && !model.files.some(file => file.id === id))) {
+    persistPosition();
+    showLibraryHome();
+    return;
+  }
   openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
 });
 
@@ -992,18 +1316,125 @@ $('#toggle-library').addEventListener('click', () => {
   refreshSidebarWidths();
   if (position) restorePosition(position);
 });
-const scan = initScan({ model, api, svgIcon, applyLibrary, canLeave: readingPanel.canLeave });
+const records = initRecords({ api, toast, element, confirmInApp, updateLibrary, model, openDocument,
+  reload: () => tools.favorites.reload() });
+const scan = initScan({ model, api, svgIcon, applyLibrary, canLeave: readingPanel.canLeave, review: records.review, recover: records.recover });
 let libraryVersion = '';
-async function refreshLibrary() {
-  const data = await api('library');
+async function updateLibrary(data, changedIds = [], discardPath) {
+  for (const id of changedIds) tabPositions.delete(id);
+  visibilityRevision++;
   libraryVersion = '';
-  applyLibrary(data);
+  applyLibrary(data, discardPath);
+  if (model.current && !replacementId && changedIds.includes(model.current.id)) {
+    const owner = model.files.find(file => file.path === model.current.path);
+    if (owner && owner.id !== model.current.id) return openDocument(owner.id);
+  }
   await refreshCurrent();
 }
-function applyLibrary(data) {
+function renderHome() {
+  const hidden = new Set(model.hiddenFiles);
+  const files = model.files.filter(file => !hidden.has(file.id));
+  $('#breadcrumb').textContent = model.roots.length ? '文档库' : '你的私人阅读空间';
+  $('#library-home').hidden = !model.roots.length;
+  $('#empty-state').hidden = !!model.roots.length;
+  const list = $('#home-files');
+  list.replaceChildren();
+  for (const file of files.slice(0, 12)) {
+    const button = element('button', '', file.relativePath);
+    button.onclick = () => openDocument(file.id);
+    list.append(button);
+  }
+  if (!files.length) list.append(element('p', '', '暂无可见文档。'));
+  if (files.length > 12) list.append(element('p', '', '其余文档可在左侧文档库查看。'));
+}
+$('#home-tab').onclick = async () => {
+  if (!model.current || model.loading || !readingPanel.canLeave()) return;
+  if (needsTypeConfirmation() && !await confirmLeave(null)) return;
+  persistPosition();
+  history.pushState({ readerIndex: ++historyIndex, home: true }, '', '/');
+  showLibraryHome();
+};
+$('#draft-leave').onclick = async () => {
+  if (!model.detachedDraft || workspace.saving()) return;
+  const doc = model.current, next = replacementForCurrent()?.id;
+  if ((isSelectionEditorOpen() || workspace.hasTypeChanges()) && !await confirmInApp('离开后无法恢复本页草稿。已保存的记录不变。', {
+    title: '放弃尚未保存的修改？', cancelText: '继续编辑',
+    confirmText: next ? '放弃并打开新稿' : '放弃并返回'
+  })) return;
+  if (!model.detachedDraft || doc !== model.current || next !== replacementForCurrent()?.id) {
+    return toast('文件状态已变化，请重新核对。');
+  }
+  model.detachedDraft = false;
+  if (!next) return returnToLibrary();
+  readingPanel.reset();
+  await openDocument(next);
+};
+function returnToLibrary() {
+  // Only traverse a known, immediately preceding reader home. Replacing the
+  // document with "/" here would create two adjacent copies of the same page.
+  if (historyIndex > 0 && history.state?.readerIndex === historyIndex && history.state.fromHome) {
+    // Do not start an automatic reread of the removed file before popstate.
+    ++model.loadSequence;
+    model.loading = true;
+    refreshing = false;
+    approvedIndex = historyIndex - 1;
+    history.back();
+    return;
+  }
+  showLibraryHome();
+}
+function showLibraryHome() {
+  ++model.loadSequence;
+  restoring = refreshing = model.loading = false;
+  clearSourceNotice();
+  clearTimeout(progressTimer);
+  workspace.cancelReview();
+  hideSelectionToolbar();
+  if (!$('#find-bar').hidden) closeFind();
+  model.current = null;
+  jump.update();
+  tools.sync();
+  model.annotations = [];
+  model.clozes = [];
+  readingPanel.reset();
+  updateReadingCounts();
+  article.replaceChildren();
+  $('#document-view').hidden = true;
+  renderHome();
+  renderLibrary();
+  pane.scrollTop = 0;
+  updateProgress();
+  chapters.render([]);
+  $('#breadcrumb').title = '';
+  document.title = '鎏页';
+  history.replaceState({ readerIndex: historyIndex, home: true }, '', '/');
+}
+function trackAssociations(data) {
+  model.associated = new Set((data.scanInfo?.retained || []).map(item => item.active));
+  for (const group of data.scanInfo?.groups || []) for (const id of group.active) model.associated.add(id);
+  model.reservedTargets = new Set(model.associated);
+  for (const item of data.scanInfo?.retained || []) if (item.returned) model.reservedTargets.add(item.returned.id);
+}
+function applyLibrary(data, discardPath) {
+  trackAssociations(data);
   const key = JSON.stringify([data.files, data.roots, data.hiddenFiles]);
   model.files = data.files;
   model.roots = data.roots;
+  const current = model.current;
+  if (current && model.detachedDraft) {
+    if (model.files.some(file => file.id === current.id)) {
+      model.detachedDraft = false;
+      toast('原文件已恢复，可继续编辑。');
+    }
+    readingPanel.syncDraft();
+  } else if (current && !model.roots.some(root => root.id === current.rootId) &&
+      !model.files.some(file => file.id === current.id)) {
+    if (discardPath !== current.path && (isSelectionEditorOpen() || workspace.hasTypeChanges() || workspace.saving())) {
+      model.detachedDraft = true;
+      clearSourceNotice();
+      readingPanel.syncDraft();
+    } else if (!replacementForCurrent()) returnToLibrary();
+  }
   if (Array.isArray(data.hiddenFiles)) {
     model.hiddenFiles = data.hiddenFiles;
     if ($('#hidden-dialog').open) renderHiddenDialog();
@@ -1014,7 +1445,13 @@ function applyLibrary(data) {
     tools.refreshTabs();
     tools.favorites.sync();
     workspace.refresh();
+    if (!model.current && $('#document-view').hidden) renderHome();
   }
+  if (model.detachedDraft) { scan.update(data); return; }
+  const replacement = replacementForCurrent();
+  if (replacement && (replacementId || workspace.editingType())) {
+    if (replacementId !== replacement.id) showReplacement(replacement);
+  } else if (replacementId) clearSourceNotice();
   scan.update(data);
 }
 async function refreshCurrent() {
@@ -1026,9 +1463,20 @@ async function refreshCurrent() {
       connectionStatus();
     } else if (!saving.has(id)) writePosition(position);
   }
-  if (model.current && !model.loading && !isSelectionEditorOpen()) {
+  if (model.current && !model.detachedDraft && !model.loading && !isSelectionEditorOpen() && !workspace.reviewing()) {
     const latest = model.files.find(file => file.id === model.current.id);
-    if (!latest || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
+    if (!latest) {
+      const replacement = model.files.find(file => file.path === model.current.path);
+      if (replacement) {
+        if (replacementId || workspace.editingType()) {
+          if (replacementId !== replacement.id || openSource.disabled !== workspace.saving()) showReplacement(replacement);
+          return;
+        }
+        tabPositions.delete(replacement.id);
+        return openDocument(replacement.id);
+      }
+    }
+    if (readFailures || !latest || latest.rootId !== model.current.rootId || latest.revision !== model.current.revision || latest.path !== model.current.path) await openDocument(model.current.id, { refresh: true });
   }
 }
 async function poll() {
@@ -1036,9 +1484,11 @@ async function poll() {
     if (!document.hidden) {
       if (disconnected) model.token = (await api('bootstrap')).token;
       const params = new URLSearchParams({ poll: '1', doc: model.current?.id || '', since: libraryVersion });
-      const revision = visibilityRevision;
+      const revision = visibilityRevision, preferenceTicket = preferenceRevision;
       const data = await api('library?' + params);
       if (revision !== visibilityRevision) return;
+      if (!writingPreferences && preferenceTicket === preferenceRevision && data.preferences &&
+          JSON.stringify(data.preferences) !== JSON.stringify(savedPreferences)) receivePreferences(data.preferences);
       if (!data.unchanged) applyLibrary(data);
       libraryVersion = data.version || '';
       await refreshCurrent();
@@ -1049,7 +1499,11 @@ async function poll() {
 }
 async function boot() {
   try {
-    const data = await api('bootstrap');
+    readAppearance();
+    const pending = pendingLayout();
+    if (pending) toast('正在核对刷新前提交的排版…');
+    const data = await api(pending || recoveryKeys.length ? 'bootstrap?pendingLayout=1' : 'bootstrap');
+    if (pending) dismissToast();
     $('#pick-folder').hidden = !data.canPickFolder;
     Object.assign(model, {
       token: data.token,
@@ -1060,15 +1514,30 @@ async function boot() {
       preferences: data.preferences
     });
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
+    savedPreferences = { ...data.preferences };
+    if (recoveryKeys.length) appearanceFailure(new Error('请核对上次离开时的修改。'));
     applyPreferences();
+    trackAssociations(data);
     scan.update(data);
     renderLibrary();
-    const last = model.files.some(file => file.id === data.lastDocument) ? data.lastDocument : tools.firstTab();
-    const id = new URLSearchParams(location.search).get('doc') || last;
+    const last = tools.startupTab(data.lastDocument);
+    const id = new URLSearchParams(location.search).get('doc') || (!history.state?.home && last);
     if (id) {
       if (history.state?.id !== id) rememberDocument(id, location.hash, true);
       await openDocument(id, { hash: location.hash.slice(1), fromHistory: true });
+    } else {
+      history.replaceState({ readerIndex: historyIndex, home: true }, '', '/');
+      renderHome();
+      tools.sync();
     }
+    if (pending) {
+      clearPendingLayout();
+      const { fontSize, layout } = data.preferences;
+      if ((pending.fontSize !== undefined && pending.fontSize !== fontSize) || !layout || Object.keys(pending.layout).some(k => pending.layout[k] !== layout?.[k])) {
+        workspace.recoverLayout(pending);
+      }
+    }
+    if (recoveryNotice) toast(recoveryNotice);
     poll();
   } catch (error) { toast(`启动失败：${error.message}。请启动本地服务后刷新页面。`); }
 }

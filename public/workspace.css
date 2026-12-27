@@ -76,3 +76,88 @@
 #all-bookmarks .ui-icon { width: 16px }
 #bookmark-list .error { color: #b34b32 }
 :root[data-mode=dark] #bookmark-list .error { color: #f49d87 }
+
+#records-dialog { width: min(540px, 94vw); overflow-wrap: anywhere }
+.record-row, .record-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 13px 15px; margin: 10px 0; font-size: 14px; overflow-wrap: anywhere }
+.record-row small { display: block; color: var(--muted); margin-top: 4px; line-height: 1.6 }
+.record-row strong { color: var(--accent); white-space: nowrap; font-size: 17px }
+.record-row button { border-color: var(--line); flex: none }
+.record-note, #records-body label:has(:checked) { background: var(--accent-soft); color: var(--accent) }
+.record-note { display: block; font-size: 13px; line-height: 1.8 }
+#records-body label { justify-content: flex-start; color: var(--text); cursor: pointer }
+#records-body input, #records-body progress { accent-color: var(--accent) }
+#records-body progress { width: 100%; height: 8px }
+#records-body summary { cursor: pointer; color: var(--accent); font-size: 13px }
+#records-body details div, #pending-records { max-height: 26vh; overflow: auto }
+#records-submit.danger { background: #a63636; color: white }
+#records-status:empty { display: none }
+#records-status.error, #backup-result.error { background: color-mix(in srgb, #dc542c 10%, var(--card)); padding: 12px; border-radius: 7px; color: var(--text)!important; border-left: 3px solid #dc542c }
+#records-dialog .dialog-actions { margin-top: 20px; flex-wrap: wrap }
+
+#type-pane footer { flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none }
+#type-hint { flex: 0 0 100%; margin: 0 0 4px; padding: 9px 11px }
+#size-conflict { flex: 0 0 100% }
+#size-conflict button { color: var(--accent); padding: 6px; font-size: 13px }
+#type-hint.type-error { background: color-mix(in srgb, #dc542c 10%, var(--card)); color: var(--text); border-left: 3px solid #dc542c }
+#type-saved { display: block; color: var(--muted); font-size: 12px; line-height: 1.7 }
+#type-reset { color: var(--accent); margin-top: 4px }
+#bookmark-controls { flex-wrap: wrap; flex: none; justify-content: flex-end; gap: 4px }
+#bookmark-review { overflow-wrap: anywhere }
+.bookmark-original { border-left: 3px solid var(--accent); padding-left: 11px; margin: 0 0 14px }
+#bookmark-review :is(small,strong) { display: block; line-height: 1.7 }
+#bookmark-review small { font-size: 12px; color: var(--muted) }
+#bookmark-review strong { font-size: 14px; margin: 6px 0 }
+#bookmark-review .bookmark-option { display: block; width: 100%; text-align: left; border-color: var(--line); margin: 10px 0; padding: 12px }
+#bookmark-review .bookmark-option[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent) }
+.bookmark-option div { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--accent); margin-bottom: 8px }
+.bookmark-option span { flex: none }
+.bookmark-preview { background: color-mix(in srgb, #e9bf45 28%, var(--page)); outline: 3px solid color-mix(in srgb, #e9bf45 28%, var(--page)); border-radius: 3px }
+
+#records-dialog.identity { width: min(674px, 94vw) }
+.identity-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 14px 0 }
+.identity-sheet { border: 1px solid var(--line); border-radius: 10px; padding: 16px; line-height: 1.6; font-size: 13px }
+.identity-sheet small { display: block; font-size: 12px; color: var(--muted); margin: 5px 0 }
+.identity-sheet strong { display: block; font-size: 21px; color: var(--accent) }
+.record-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; overflow-wrap: anywhere }
+.record-table caption { text-align: left; color: var(--muted); padding: 9px 0 4px }
+.record-table :is(th,td) { border: 1px solid var(--line); padding: 5px; height: 24px; text-align: left }
+.record-table th { background: var(--accent-soft) }
+.identity-sheet blockquote { margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line) }
+.record-preview { margin:12px 0; font-size:13px; line-height:1.7; overflow-wrap:anywhere }
+.record-preview button { margin:0 5px 8px 0; font-size:12px; border-color:var(--line) }
+.record-preview button[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); border-color:var(--accent) }
+.record-preview mark { color:inherit; background:color-mix(in srgb, #e9bf45 28%, var(--card)) }
+.record-preview blockquote { margin:0 0 8px; padding:6px 10px; border:0; border-left:3px solid var(--line); color:var(--muted) }
+.record-preview pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; max-height:220px; overflow:auto; background:var(--panel); font-size:12px }
+.identity select { max-width: 100% }
+.identity .separate { border-color: var(--line) }
+@media (max-width: 580px) {
+  .identity-pair { grid-template-columns: minmax(0,1fr) }
+  .identity-sheet { padding: 10px }
+}
+
+.reading-column { position: relative }
+#source-retry {
+  position: absolute; z-index: 5; top: 8px; inset-inline: 12px; margin: auto; width: fit-content;
+  max-width: calc(100% - 24px); display: flex; gap: 12px; align-items: center;
+  padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px;
+  background: color-mix(in srgb, #e2a531 14%, var(--card)); color: var(--text); font-size: 13px;
+}
+#source-retry[hidden] { display: none }
+#source-retry button { flex: none; border-color: var(--line); background: var(--card); color: var(--accent) }
+#source-change:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 16px; background:color-mix(in srgb, #e2a531 13%, var(--card)); font-size:13px; border-bottom:1px solid var(--line) }
+#source-change span { flex:1 1 230px; overflow-wrap:anywhere; line-height:1.65 }
+#source-change button { background:var(--card); color:var(--accent); border-color:var(--line) }
+#draft-notice { flex:none; font-size:13px; line-height:1.6; padding:10px; margin-bottom:10px; background:color-mix(in srgb, #e2a531 13%, var(--card)); border-radius:8px; max-height:35%; overflow:auto }
+#draft-notice span { display:block }
+#draft-notice button { margin:6px 4px 0 0; background:var(--card); color:var(--accent); border-color:var(--line) }
+#home-files { display:grid; gap:8px; margin-bottom:20px }
+#home-files button { text-align:left; overflow-wrap:anywhere; border-color:var(--line); padding:12px }
+#appearance-status { color:var(--accent); font-size:13px }
+#home-tab { flex:none; padding-inline:12px; border-right:1px solid var(--line); color:var(--muted); font-size:12px }
+#home-tab[aria-current=true] { color:var(--accent); background:var(--page); box-shadow:inset 0 2px var(--accent) }
+
+.recovery-row { flex-wrap: wrap }
+.recovery-row > div { flex: 1 1 220px; min-width: 0 }
+.recovery-row .record-state { margin-left: 12px; font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 3px 7px; border-radius: 5px }
+.recovery-target { width: 100%; padding: 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text); margin-bottom: 12px }

@@ -29,6 +29,37 @@ test('Legacy preferences stay intact until layout is applied; invalid sizes cann
   assert.equal(library.state.preferences.layout.width, 3840);
 });
 
+test('Queued preference patches merge against disk state and reject stale draft sizes atomically', async t => {
+  const library = await sandbox(t);
+  library.state.preferences.future = { key: 1 };
+  library.state.preferences.layout = { font: 'sans', height: 1.65, gap: 12, width: 800, future: 2 };
+  const [,, conflict] = await Promise.all([
+    library.preferences({ changes: { fontSize: 20, layout: { font: 'song', height: 2.1 } }, expectedFontSize: 18 }),
+    library.preferences({ changes: { mode: 'dark', layout: { widthMode: 'fill' } } }),
+    library.preferences({ changes: { fontSize: 16, layout: { gap: 32 } }, expectedFontSize: 18 })
+  ]);
+  assert.equal(conflict.conflict, true);
+  const expected = { mode: 'dark', accent: 'blue', fontSize: 20, future: { key: 1 },
+    layout: { font: 'song', height: 2.1, gap: 12, width: 800, widthMode: 'fill', future: 2 } };
+  assert.deepEqual(conflict.preferences, expected);
+  await assert.rejects(library.preferences({ changes: { accent: 'rose', layout: { gap: 33 } } }));
+  assert.deepEqual((await new Library(library.dataDir).init()).state.preferences, expected);
+});
+
+test('Late preference writes only fill untouched fields and failed writes do not advance the sequence', async t => {
+  const library = await sandbox(t);
+  const write = (writer, sequence, changes) => library.preferences({ writer, sequence, changes });
+  await write('a', 3, { mode: 'light', fontSize: 20 });
+  await write('a', 1, { mode: 'dark', accent: 'rose', fontSize: 22 });
+  assert.deepEqual(library.state.preferences, { mode: 'light', accent: 'rose', fontSize: 20 });
+  await write('b', 1, { mode: 'system' });
+  await write('a', 2, { mode: 'dark' });
+  await assert.rejects(write('a', 4, { fontSize: 100 }));
+  await write('a', 4, { fontSize: 21 });
+  assert.deepEqual((await new Library(library.dataDir).init()).state.preferences,
+    { mode: 'system', accent: 'rose', fontSize: 21 });
+});
+
 test('Scan reports actual truncation in a flat folder and stops at the directory budget', async t => {
   const library = await sandbox(t);
   const dir = path.join(library.dataDir, 'sample');

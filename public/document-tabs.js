@@ -13,14 +13,14 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
   const closed = [];
   let dragged;
   const visible = id => !model.hiddenFiles.includes(id) && model.files.some(file => file.id === id);
-  const mayLeave = () => document.dispatchEvent(new Event('reader-navigate', { cancelable: true }));
-  function remember() {
-    if (restore.checked && model.current) {
+  function remember(edited = false) {
+    // Passive refreshes during startup or a failed read may have no document.
+    if (restore.checked && ids.length && (model.current || edited)) {
       saveBrowserPreference(key, JSON.stringify({ ids, pinned: ids.filter(id => pinned.has(id)) }));
     }
   }
   restore.onchange = () => {
-    if (restore.checked) remember();
+    if (restore.checked) remember(true);
     else {
       try { localStorage.removeItem(key); }
       catch { restore.checked = true; toast('无法关闭标签恢复，请检查存储权限'); }
@@ -29,20 +29,37 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
   function remove(group, fallback) {
     const current = model.current?.id;
     if (!group.length || group.length === ids.length || model.loading) return;
-    if (group.includes(current) && !mayLeave()) return;
-    for (const id of group) closed.push({ id, index: ids.indexOf(id) });
-    closed.splice(0, Math.max(0, closed.length - 30));
-    ids = ids.filter(id => !group.includes(id));
-    if (group.includes(current)) openDocument(fallback);
-    else refresh();
+    function commitTabs() {
+      const items = group.map(id => ({ id, index: ids.indexOf(id) }));
+      closed.push({ items, current });
+      if (closed.length > 30) closed.shift();
+      toast('已关闭 ' + items.length + ' 个标签', { text: '撤销关闭', onClick: reopen });
+      ids = ids.filter(id => !group.includes(id));
+    }
+    if (group.includes(current)) {
+      const closing = group.length === 1 ? model.current.relativePath : group.length + ' 个标签';
+      openDocument(fallback, { closing, commitTabs });
+    } else {
+      commitTabs();
+      refresh(true);
+    }
   }
   function reopen() {
-    if (model.loading || !mayLeave()) return;
+    if (model.loading) return;
     while (closed.length) {
-      const { id, index } = closed.pop();
-      if (ids.includes(id) || !visible(id)) continue;
-      ids.splice(Math.min(ids.length, index), 0, id);
-      openDocument(id);
+      const entry = closed.at(-1);
+      const items = entry.items.filter(({ id }) => !ids.includes(id) && visible(id));
+      if (!items.length) { closed.pop(); continue; }
+      const target = items.find(item => item.id === entry.current) || items[0];
+      function commitTabs() {
+        closed.splice(closed.indexOf(entry), 1);
+        for (const { id, index } of items) ids.splice(Math.min(ids.length, index), 0, id);
+      }
+      if (model.current) openDocument(target.id, { commitTabs });
+      else {
+        commitTabs();
+        refresh(true);
+      }
       return;
     }
     toast('没有可恢复的标签');
@@ -59,7 +76,7 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
       [pinned.has(id) ? '取消固定' : '固定标签', index < 0, () => {
         if (pinned.has(id)) pinned.delete(id);
         else pinned.add(id);
-        refresh();
+        refresh(true);
       }],
       ['复制完整路径', !file, async () => {
         try { await navigator.clipboard.writeText(file.path); toast('已复制完整路径'); }
@@ -83,11 +100,16 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
     }
     menu.showModal();
   }
-  function refresh() {
+  function refresh(edited = false) {
     const files = new Map(model.files.map(file => [file.id, file]));
+    // The visible snapshot can outlive its file while a replacement is pending.
+    if (model.current && !files.has(model.current.id) && (model.detachedDraft || model.files.some(f => f.path === model.current.path))) {
+      files.set(model.current.id, model.current);
+    }
+    $('#home-tab').setAttribute('aria-current', String(!model.current));
     ids = ids.filter(id => files.has(id) && (!model.hiddenFiles.includes(id) || id === model.current?.id));
     ids.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
-    remember();
+    remember(edited);
     const strip = $('#tab-strip');
     strip.replaceChildren();
     $('#tabs-list').textContent = '全部标签 · ' + ids.length + ' ⌄';
@@ -139,7 +161,7 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
         ids.splice(ids.indexOf(dragged), 1);
         ids.splice(index, 0, dragged);
         dragged = null;
-        refresh();
+        refresh(true);
       };
       item.append(tab, close);
       strip.append(item);
@@ -151,5 +173,8 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
     if (model.current && !ids.includes(model.current.id)) ids.push(model.current.id);
     refresh();
   }
-  return { sync, refresh, reopen, options, list: () => ids.filter(visible), first: () => ids.find(visible) };
+  return { sync, refresh, reopen, options, list: () => ids.filter(visible), startup(last) {
+    if (!restore.checked) return model.files.some(file => file.id === last) ? last : undefined;
+    return ids.includes(last) && visible(last) ? last : ids.find(visible);
+  } };
 }

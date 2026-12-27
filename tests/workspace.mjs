@@ -82,11 +82,24 @@ try {
   await click('.bookmark-card button:last-child');
   await click('#toast .toast-action');
   assert.equal(JSON.parse(await stored(key)).length, 2);
+  const restoredBookmarks = await stored(key);
+  // One matching neighbor remains after insertion, so direct recovery is safe.
+  await writeFile(source, '# A\n\nInserted\n\nFirst target\n\nSecond target\n\nEnd');
+  await open();
+  await click('#bookmark-button');
+  await page.getByText('已按原文找回').first().waitFor();
+  assert.equal(await page.getByText('已按原文找回').count(), 2);
   await writeFile(source, '# A\n\nInserted\n\nFirst target\n\nChanged paragraph\n\nEnd');
   await open();
   await click('#bookmark-button');
-  await page.getByText('已按原文找回').waitFor();
-  await button('重新定位');
+  // I10: First target now has two different neighbors in the same section.
+  assert.equal(await page.getByText('已按原文找回').count(), 0);
+  const card = name => page.locator('.bookmark-card').filter({ hasText: name });
+  await card('Anchor 2').getByText('重新定位').click();
+  await page.getByText(/同一章只剩/).waitFor();
+  await button('取消定位');
+  assert.equal(await stored(key), restoredBookmarks);
+  await card('Anchor 3').getByText('重新定位').click();
   await click('#bookmark-pins button:nth-child(4)');
   await click('#confirm-accept');
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).some(row => row.quote === 'Changed paragraph'), key);
