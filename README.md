@@ -2,7 +2,7 @@
 
 直接阅读本地 Markdown 文件夹。保存源文件后自动更新页面，无需逐篇生成 HTML。
 
-当前发布版本为 **v0.4.0**（2026-12-24），详见 [更新日志](CHANGELOG.md) 与 [发布记录](RELEASE.md)。
+**v0.5.0 待发布**，上一正式版本为 v0.4.0（2026-12-24）。详见[更新日志](CHANGELOG.md)与[发布说明](RELEASE.md)。
 
 项目地址：[GitHub](https://github.com/zoro-mushi/markdown-reader)。
 
