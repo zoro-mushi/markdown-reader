@@ -51,7 +51,7 @@
 .toolbar-right button { padding-inline: 8px; font-size: 13px }
 .toolbar button:hover, .toolbar button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
 #doc-menu svg { stroke-width: 3.6 }
-#breadcrumb { padding: 6px 3px; text-align: left; min-width: 0; direction: rtl; unicode-bidi: plaintext }
+#breadcrumb { padding: 6px 3px; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; unicode-bidi: plaintext }
 #find-button { margin-left: 5px }
 .toolbar-count { font-size: 11px; padding: 3px 5px; border-radius: 5px }
 .document-meta { align-items: center; margin-bottom: 20px; font-size: 12px; gap: 8px; flex-wrap: wrap }
@@ -84,11 +84,16 @@
   .toolbar-right .btn-text { display: none }
   .toolbar { padding-inline: 10px; gap: 4px }
 }
+@media (max-width: 850px) {
+  .toolbar { padding-inline: 8px; gap: 4px }
+  .toolbar-right { gap: 1px }
+  .toolbar-count, .toolbar-sep, #toolbar-editor-group, #toolbar-theme { display: none }
+  #find-button { margin-left: 0 }
+}
 @media (max-width: 700px) {
   .toolbar-right { gap: 0 }
-  .toolbar-right button { padding-inline: 9px; height: 38px }
-  .toolbar-count, #document-update, .toolbar-sep, #toolbar-editor-group, #toolbar-theme { display: none }
-  #find-button { margin: 0 }
+  .toolbar-right button { padding-inline: 7px; height: 38px }
+  #document-update { display: none }
   #toggle-library { padding-inline: 6px }
   .toolbar { padding-inline: 6px }
 }

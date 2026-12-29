@@ -254,10 +254,7 @@ export function initReaderTools({
       const duration = words ? '约 ' + Math.ceil(words / 350) + ' 分钟' : '无正文';
       $('#document-label').replaceChildren(svgIcon('file'), words.toLocaleString('zh-CN') + ' 字', svgIcon('clock'), duration);
       $('#doc-path').textContent = doc.path;
-      $('#doc-stats').textContent = [
-        words + ' 字', duration, codeBlocks + ' 个代码块', codeLines + ' 行代码',
-        images + ' 张图片', doc.headings.length + ' 个标题', (doc.size / 1024).toFixed(1) + ' KB'
-      ].join(' · ');
+      syncDocStats();
     } else {
       dialog.close();
       exitFocus();
@@ -336,9 +333,24 @@ export function initReaderTools({
       text: '恢复筛选', onClick: () => { query.value = previous; renderLibrary(); }
     });
   }
+  function syncDocStats() {
+    const doc = model.current;
+    if (!doc) return;
+    const { words, codeBlocks, codeLines, images } = doc.stats;
+    const duration = words ? '约 ' + Math.ceil(words / 350) + ' 分钟' : '无正文';
+    const parts = [
+      words + ' 字', duration, codeBlocks + ' 个代码块', codeLines + ' 行代码',
+      images + ' 张图片', doc.headings.length + ' 个标题', (doc.size / 1024).toFixed(1) + ' KB'
+    ];
+    const annotations = $('#annotation-count')?.textContent?.trim();
+    const clozes = $('#cloze-count')?.textContent?.trim();
+    if (annotations && annotations !== '0') parts.push(annotations + ' 条标注');
+    if (clozes && clozes !== '0') parts.push(clozes + ' 处挖空');
+    $('#doc-stats').textContent = parts.join(' · ');
+  }
   $('#locate').onclick = $('#menu-locate').onclick = () => locate(model.current);
   for (const select of ['#breadcrumb', '#doc-menu', '#document-label']) {
-    $(select).onclick = () => dialog.showModal();
+    $(select).onclick = () => { syncDocStats(); dialog.showModal(); };
   }
   $('#menu-add').onclick = () => { dialog.close(); showFolderDialog(); };
   $('#reveal-file').onclick = async () => {

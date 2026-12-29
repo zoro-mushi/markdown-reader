@@ -275,11 +275,20 @@ function applyPreferences() {
   document.querySelectorAll('#mode-choices button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   document.querySelectorAll('.swatches button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.accent === accent)));
   const toolbarTheme = $('#toolbar-theme');
+  const menuTheme = $('#menu-theme');
+  const themeText = effectiveMode === 'dark' ? '切换为浅色模式' : '切换为深色模式';
+  const themeIcon = effectiveMode === 'dark' ? 'sun' : 'moon';
+  const themeKey = hint('toggle-theme');
   if (toolbarTheme) {
-    const themeLabel = `${effectiveMode === 'dark' ? '切换为浅色模式' : '切换为深色模式'}（${hint('toggle-theme')}）`;
-    toolbarTheme.replaceChildren(svgIcon(effectiveMode === 'dark' ? 'sun' : 'moon'));
+    const themeLabel = `${themeText}（${themeKey}）`;
+    toolbarTheme.replaceChildren(svgIcon(themeIcon));
     toolbarTheme.title = themeLabel;
     toolbarTheme.setAttribute('aria-label', themeLabel);
+  }
+  if (menuTheme) {
+    const kbd = document.createElement('kbd');
+    kbd.textContent = themeKey;
+    menuTheme.replaceChildren(svgIcon(themeIcon), themeText, kbd);
   }
 }
 let savedPreferences, preferenceRevision = 0;
@@ -454,6 +463,7 @@ $('#font-size').addEventListener('input', event => updatePreferences({ fontSize:
 $('#appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
 $('#toolbar-theme').addEventListener('click', toggleThemeMode);
 $('#shortcuts-open').addEventListener('click', openShortcuts);
+$('#menu-theme').addEventListener('click', () => { $('#doc-dialog').close(); toggleThemeMode(); });
 $('#menu-shortcuts').addEventListener('click', () => { $('#doc-dialog').close(); openShortcuts(); });
 $('#menu-appearance').addEventListener('click', () => { $('#doc-dialog').close(); $('#appearance-dialog').showModal(); });
 $('#type-appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
