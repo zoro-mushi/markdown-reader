@@ -1,13 +1,113 @@
 .table-box { margin: 20px 0 }
-.table-box .table-scroll { margin: 0 }
+.table-box.is-resizing .table-actions { opacity: 1 !important; visibility: visible !important }
 .table-actions {
-  position: relative; display: flex; align-items: center; margin-bottom: 7px;
+  position: relative; display: flex; align-items: center; gap: 8px; margin-bottom: 7px;
   font-size: 13px; line-height: 1.5; color: var(--muted); user-select: none;
 }
-.table-actions > span { margin-right: auto; font-size: 12px }
+.table-actions > .table-meta {
+  margin-right: auto; font-size: 12px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.table-reset {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  color: var(--muted); font-size: 12px; white-space: nowrap; flex: none;
+}
+.table-reset:hover, .table-reset:focus-visible {
+  border-color: var(--accent); background: var(--accent-soft); color: var(--accent);
+}
+.table-options { overflow: auto; overscroll-behavior: contain }
 .table-options small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px }
 .table-options button:hover, .table-options button:focus-visible { background: var(--accent-soft); color: var(--accent) }
-.table-options { overflow: auto; overscroll-behavior: contain }
 .table-options > div { display: flex; align-items: center; gap: 6px; padding-left: 10px }
 .table-options input { min-width: 0; width: 76px; flex: none; padding: 5px; background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 5px }
 .table-options > small { padding: 5px 10px }
+
+.table-frame {
+  position: relative; border: 1px solid var(--line); border-radius: 8px;
+  overflow: hidden; background: var(--card); contain: layout style;
+}
+.table-frame::before, .table-frame::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 18px;
+  pointer-events: none; z-index: 3; opacity: 0; transition: opacity .15s;
+}
+.table-frame::before { left: 0; background: linear-gradient(to right, rgba(25, 30, 44, .12), transparent) }
+.table-frame::after { right: 0; background: linear-gradient(to left, rgba(25, 30, 44, .12), transparent) }
+:root[data-mode=dark] .table-frame::before { background: linear-gradient(to right, rgba(0, 0, 0, .38), transparent) }
+:root[data-mode=dark] .table-frame::after { background: linear-gradient(to left, rgba(0, 0, 0, .38), transparent) }
+.table-frame.can-scroll-left::before, .table-frame.can-scroll-right::after { opacity: 1 }
+
+.table-box .table-scroll {
+  margin: 0; border: 0; border-radius: 0; overflow: auto;
+  max-height: min(72vh, 620px); scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent; outline-offset: -2px;
+}
+@media (max-width: 700px) {
+  .table-box .table-scroll { max-height: min(65vh, 480px) }
+}
+
+.article .table-box table {
+  border-collapse: separate; border-spacing: 0; width: 100%;
+  font-size: .85em; line-height: 1.68; font-variant-numeric: tabular-nums;
+  background: var(--card);
+}
+.article .table-box :is(th, td) {
+  padding: 10px 14px; border-bottom: 1px solid var(--line);
+  border-right: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  text-align: left; min-width: 76px; vertical-align: top; overflow-wrap: break-word;
+}
+.article .table-box :is(th, td):last-child { border-right: 0 }
+.article .table-box th {
+  position: sticky; top: 0; z-index: 2; background: var(--panel);
+  font-weight: 600; vertical-align: middle; padding-right: 16px;
+  border-bottom: 1.5px solid var(--line);
+  border-right-color: color-mix(in srgb, var(--line) 85%, transparent);
+}
+.article .table-box table:not(.is-resized) th:not(.is-long-header) { white-space: nowrap }
+.article .table-box table:not(.is-resized) th.is-long-header { min-width: 160px }
+.table-frame.is-scrolled-y thead th { box-shadow: 0 2px 6px rgba(25, 30, 44, .08) }
+:root[data-mode=dark] .table-frame.is-scrolled-y thead th { box-shadow: 0 2px 8px rgba(0, 0, 0, .35) }
+.article .table-box tbody tr:last-child td { border-bottom: 0 }
+.article .table-box tbody tr:hover td { background: color-mix(in srgb, var(--accent-soft) 45%, transparent) }
+.article .table-box :is(th, td) code { overflow-wrap: anywhere; word-break: break-word }
+
+.article .table-box table.is-resized { table-layout: fixed }
+.article .table-box table.is-resized :is(th, td) { min-width: 0 }
+.article .table-box table.is-resized.is-narrower { border-right: 1px solid var(--line) }
+
+.table-col-resizer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 8px;
+  cursor: col-resize; touch-action: none; user-select: none; z-index: 1;
+  outline-offset: -2px;
+}
+.table-col-resizer::after {
+  content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px;
+  background: transparent; transition: background .15s;
+}
+.table-box:hover .table-col-resizer::after {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.table-col-resizer:hover::after,
+.table-col-resizer:focus-visible::after,
+.table-col-resizer.is-active::after { background: var(--accent) }
+.table-col-resizer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+
+.table-resize-guide {
+  display: none; position: absolute; top: 0; bottom: 0; width: 2px;
+  background: var(--accent); pointer-events: none; z-index: 4;
+}
+.table-box.is-resizing .table-resize-guide { display: block }
+.resizing-table-col, .resizing-table-col * { cursor: col-resize !important; user-select: none !important }
+
+@media (hover: none), (pointer: coarse) {
+  .table-col-resizer { display: none }
+  .article .table-box th { padding-right: 14px }
+}
+@media (max-width: 700px) {
+  .article .table-box :is(th, td) { padding: 9px 11px }
+  .article .table-box th { padding-right: 14px }
+}
+@media (max-width: 700px) and (hover: none), (max-width: 700px) and (pointer: coarse) {
+  .article .table-box th { padding-right: 11px }
+}
+

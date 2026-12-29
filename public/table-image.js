@@ -7,17 +7,30 @@ export function imageScale(width, height) {
   return Math.min(2, Math.sqrt(limit / (width * height)), 8192 / width, 8192 / height);
 }
 
+export function resolveImageWidths(measuredWidths, customWidths, fontScale = 1) {
+  if (
+    Array.isArray(customWidths) &&
+    customWidths.length === measuredWidths.length &&
+    customWidths.every(w => Number.isFinite(w) && w > 0)
+  ) {
+    const scale = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 1;
+    return customWidths.map(w => Math.max(56, Math.min(1200, Math.round(w * scale))));
+  }
+  return measuredWidths;
+}
+
 // Render clean cell text rather than taking a screenshot of the visible scroll area.
-export function tableImage(rows, align) {
+export function tableImage(rows, align, customWidths, fontScale = 1) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   const font = '16px "Microsoft YaHei UI", sans-serif';
   ctx.font = 'bold ' + font;
-  const widths = align.map((_, j) => {
+  const measuredWidths = align.map((_, j) => {
     let width = 90;
     for (const row of rows) width = Math.max(width, Math.min(360, Math.ceil(ctx.measureText(row[j]).width) + 30));
     return width;
   });
+  const widths = resolveImageWidths(measuredWidths, customWidths, fontScale);
   const width = widths.reduce((sum, value) => sum + value, 1);
   imageScale(width, rows.length * 40);
   let height = 1;
@@ -27,7 +40,7 @@ export function tableImage(rows, align) {
       let line = '';
       const parts = [];
       for (const char of text) {
-        if (ctx.measureText(line + char).width > widths[j] - 24) {
+        if (line && ctx.measureText(line + char).width > widths[j] - 24) {
           parts.push(line);
           imageScale(width, height + parts.length * 24);
           line = '';

@@ -457,7 +457,7 @@ function headingIdForBlock(block) {
 // Reading text model shared by selection capture and record lookup.
 // Plain text nodes (including links, inline code and highlighted code tokens) contribute their text;
 // formulas and existing cloze gaps are atomic units that can only be marked as a whole.
-const READING_EXCLUDED = 'button:not(.cloze-gap),input,textarea,select,.diagram,.code-bar,script,style';
+const READING_EXCLUDED = 'button:not(.cloze-gap),input,textarea,select,.diagram,.code-bar,.table-col-resizer,.table-resize-guide,script,style';
 const readingOriginals = new WeakMap();
 function atomicReadingText(node) {
   if (node.classList.contains('cloze-gap')) return node.dataset.answer || '';
@@ -507,7 +507,7 @@ function selectionAnchor(range) {
   const startBlock = startElement.closest('[data-block]');
   const endBlock = endElement.closest('[data-block]');
   if (!startBlock || startBlock !== endBlock || startBlock.closest('.diagram')) return null;
-  const blocked = 'button:not(.cloze-gap),input,textarea,select,.code-bar';
+  const blocked = 'button:not(.cloze-gap),input,textarea,select,.code-bar,.table-col-resizer,.table-resize-guide';
   if (startElement.closest(blocked) || endElement.closest(blocked)) return null;
   if (startBlock.tagName === 'TABLE' && (startElement.closest('td,th') !== endElement.closest('td,th'))) return null;
   // Overlapping records cannot both be shown, so only fresh text can be marked.
@@ -929,7 +929,11 @@ async function refreshDiagramTheme() {
   await renderDiagrams(model.loadSequence, { rerender: true });
   if (position && !restoring) restorePosition(position);
 }
-const prepareTables = initTableCopy(article, svgIcon, toast);
+const prepareTables = initTableCopy(article, svgIcon, toast, {
+  loadPreference: loadBrowserPreference,
+  savePreference: saveBrowserPreference,
+  currentDocId: () => model.current?.id || ''
+});
 let historyIndex = history.state?.readerIndex ?? 0;
 function rememberDocument(id, hash = '', replace = false) {
   const url = new URL(location.href);

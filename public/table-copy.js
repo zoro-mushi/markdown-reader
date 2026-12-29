@@ -2,6 +2,7 @@ import { copyFeedback } from './copy-feedback.js';
 import { bindCopyMenu, closeCopyMenu } from './copy-menu.js';
 import { tableImage } from './table-image.js';
 import { formulaMarkdown } from './formula-copy.js';
+import { initTableResize, getTableColWidths } from './table-resize.js';
 
 export function markdownTable(rows, align) {
   const divider = { left: ':---', right: '---:', center: ':---:' };
@@ -15,7 +16,7 @@ function cellText(cell) {
   for (const gap of copy.querySelectorAll('.cloze-gap')) {
     gap.replaceWith(gap.classList.contains('cloze-gap-continuation') ? '' : '____');
   }
-  for (const node of copy.querySelectorAll('button,[hidden]')) node.remove();
+  for (const node of copy.querySelectorAll('button,[hidden],.table-col-resizer,.table-resize-guide')) node.remove();
   for (const formula of copy.querySelectorAll('.katex,.katex-error')) formula.replaceWith(formulaMarkdown(formula));
   for (const image of copy.querySelectorAll('img')) image.replaceWith(image.alt);
   for (const br of copy.querySelectorAll('br')) br.replaceWith(' ');
@@ -28,7 +29,10 @@ async function copyTable(table, format, index) {
   const rows = Array.from(table.rows, row => Array.from(row.cells, cellText));
   const align = Array.from(table.rows[0].cells, cell => cell.style.textAlign);
   if (format === 'PNG') {
-    return navigator.clipboard.write([new ClipboardItem({ 'image/png': tableImage(rows, align) })]);
+    const customWidths = getTableColWidths(table);
+    const fontSize = parseFloat(getComputedStyle(table).fontSize) || 16;
+    const fontScale = customWidths ? 16 / fontSize : 1;
+    return navigator.clipboard.write([new ClipboardItem({ 'image/png': tableImage(rows, align, customWidths, fontScale) })]);
   }
   if (format === 'Markdown') return navigator.clipboard.writeText(markdownTable(rows, align));
   const plain = rows.map(row => row.join('\t')).join('\n');
@@ -53,21 +57,30 @@ async function copyTable(table, format, index) {
   })]);
 }
 
-export function initTableCopy(article, svgIcon, toast) {
+export function initTableCopy(article, svgIcon, toast, options = {}) {
+  const tableResize = initTableResize(options);
   return () => {
     closeCopyMenu();
+    tableResize.resetSession();
+    let tableIndex = 0;
     for (const table of article.querySelectorAll('table')) {
       const box = document.createElement('div');
       box.className = 'table-box';
-      box.innerHTML = '<div class="table-actions"><span></span><button class="table-default">复制表格</button><button class="table-toggle" aria-label="选择复制格式" aria-expanded="false"></button><div class="table-options" hidden></div></div><div class="table-scroll" tabindex="0" role="region" aria-label="数据表格"></div>';
+      box.innerHTML = '<div class="table-actions"><span class="table-meta"></span><button type="button" class="table-reset" hidden>重置列宽</button><div class="table-copy-group"><button type="button" class="table-default">复制表格</button><button type="button" class="table-toggle" aria-label="选择复制格式" aria-expanded="false"></button><div class="table-options" hidden></div></div></div><div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-label="数据表格"></div></div>';
       table.replaceWith(box);
-      box.lastChild.append(table);
-      const bar = box.firstChild;
-      const [size, primary, toggle, menu] = bar.children;
+      const size = box.querySelector('.table-meta');
+      const resetBtn = box.querySelector('.table-reset');
+      const copyGroup = box.querySelector('.table-copy-group');
+      const primary = box.querySelector('.table-default');
+      const toggle = box.querySelector('.table-toggle');
+      const menu = box.querySelector('.table-options');
+      const frame = box.querySelector('.table-frame');
+      const scroll = box.querySelector('.table-scroll');
+      scroll.append(table);
       size.textContent = (table.rows.length - 1) + ' 条数据 · ' + table.rows[0].cells.length + ' 列';
       primary.prepend(svgIcon('copy'));
       toggle.append(svgIcon('chevron'));
-      const hide = bindCopyMenu(bar, toggle, menu);
+      const hide = bindCopyMenu(copyGroup, toggle, menu);
       const copy = async (format, index) => {
         if (!menu.hidden) hide(true);
         const label = index === undefined ? format : '第 ' + (index + 1) + ' ' + format;
@@ -75,7 +88,7 @@ export function initTableCopy(article, svgIcon, toast) {
           '复制失败，请允许剪贴板写入，或手动选择表格复制');
       };
       primary.onclick = () => copy('表格');
-      for (const [label, detail] of [['表格', '保留格式，适合 Word、Excel'], ['Markdown', '保留表格语法和对齐方式'], ['TSV', '用制表符分隔各列'], ['PNG', '白底整表图片，公式显示源码']]) {
+      for (const [label, detail] of [['表格', '保留格式，适合 Word、Excel'], ['Markdown', '保留表格语法和对齐方式'], ['TSV', '用制表符分隔各列'], ['PNG', '白底整表图片，保留调整后的列宽，公式显示源码']]) {
         const button = document.createElement('button');
         const hint = document.createElement('small');
         hint.textContent = detail;
@@ -102,6 +115,7 @@ export function initTableCopy(article, svgIcon, toast) {
       const note = document.createElement('small');
       note.textContent = '行列从 1 开始，首行为表头';
       menu.append(note);
+      tableResize.enhance({ table, box, frame, scroll, resetBtn, tableIndex: tableIndex++, readCellText: cellText });
     }
   };
 }

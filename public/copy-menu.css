@@ -1,9 +1,9 @@
-:is(.table-actions, .diagram-copy-group, #formula-copy) > button {
+:is(.table-copy-group, .diagram-copy-group, #formula-copy) > button {
   display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
   color: var(--card); background: var(--accent); border-radius: 6px 0 0 6px; height: 34px;
 }
-:is(.table-actions, .diagram-copy-group, #formula-copy) > :is(.table-toggle, .diagram-toggle, #formula-options) { border-radius: 0 6px 6px 0; border-left: 1px solid #ffffff66; padding-inline: 7px }
-:is(.table-actions, .diagram-copy-group, #formula-copy) > button:hover { filter: brightness(1.12) }
+:is(.table-copy-group, .diagram-copy-group, #formula-copy) > :is(.table-toggle, .diagram-toggle, #formula-options) { border-radius: 0 6px 6px 0; border-left: 1px solid #ffffff66; padding-inline: 7px }
+:is(.table-copy-group, .diagram-copy-group, #formula-copy) > button:hover { filter: brightness(1.12) }
 :is(.table-options, .diagram-options) {
   position: absolute; z-index: 6; right: 0; top: calc(100% + 4px); padding: 5px;
   background: var(--card); border: 1px solid var(--line); color: var(--text);
@@ -12,7 +12,8 @@
 :is(.table-options, .diagram-options).above { top: auto; bottom: calc(100% + 4px) }
 :is(.table-options, .diagram-options) button { display: block; width: 100%; text-align: left; padding: 9px 13px; font-size: 14px }
 
-.diagram-copy-group { display: inline-flex; position: relative; font-size: 13px; line-height: 1.5; white-space: nowrap }
+.table-copy-group, .diagram-copy-group { display: inline-flex; position: relative; font-size: 13px; line-height: 1.5; white-space: nowrap }
+.table-options { width: min(228px, calc(100vw - 32px)) }
 .diagram-options { width: 184px; overflow: auto }
 .diagram-options button:hover, .diagram-options button:focus-visible { background: var(--accent-soft); color: var(--accent) }
 .diagram-options button:disabled, .diagram-copy-group > button:disabled { opacity: .48; cursor: not-allowed }

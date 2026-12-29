@@ -1,7 +1,7 @@
 // Search one continuous run at a time. Inline emphasis, links and reading marks
 // are transparent, but table cells, paragraphs and hidden answers are boundaries.
 const boundaries = 'p,li,ul,ol,pre,th,td,h1,h2,h3,h4,h5,h6,blockquote,br,hr,div,section';
-const skip = '.diagram,.katex,.katex-error,button,.table-actions,.code-bar,.cloze-gap,script,style,[hidden]';
+const skip = '.diagram,.katex,.katex-error,button,.table-actions,.table-col-resizer,.table-resize-guide,.code-bar,.cloze-gap,script,style,[hidden]';
 
 export function searchRuns(article, query) {
   const matches = [];
