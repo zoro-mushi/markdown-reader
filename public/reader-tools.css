@@ -41,6 +41,13 @@
 .toolbar { gap: 10px; padding-inline: 18px }
 .toolbar .ui-icon, #appearance .ui-icon, .add-folder .ui-icon { width: 18px; height: 18px }
 .toolbar-right { gap: 3px }
+.toolbar-sep { width: 1px; height: 18px; background: var(--line); margin-inline: 2px; flex: none }
+.toolbar-editor-group { position: relative; display: inline-flex; align-items: center }
+.toolbar-right #toolbar-edit-menu { padding-inline: 4px }
+.toolbar-right #toolbar-edit-menu .ui-icon { width: 13px; height: 13px }
+.editor-popover { position: absolute; top: calc(100% + 6px); right: 0; min-width: 176px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: var(--shadow); z-index: 25; display: flex; flex-direction: column; gap: 2px }
+.editor-popover button { width: 100%; justify-content: flex-start; height: auto; padding: 7px 10px; font-size: 12px; border-radius: 6px; white-space: nowrap }
+.editor-popover button[aria-checked=true] { color: var(--accent); background: var(--accent-soft); font-weight: 600 }
 .toolbar-right button { padding-inline: 8px; font-size: 13px }
 .toolbar button:hover, .toolbar button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
 #doc-menu svg { stroke-width: 3.6 }
@@ -55,6 +62,7 @@
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px;
 }
 #doc-dialog > button:hover, #pick-folder { background: var(--accent-soft); color: var(--accent) }
+#doc-dialog kbd { margin-left: auto; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-family: inherit }
 #doc-dialog .ui-icon, #pick-folder .ui-icon { width: 17px; height: 17px }
 #doc-path { overflow-wrap: anywhere; user-select: all }
 #doc-stats { border-bottom: 1px solid var(--line); padding-bottom: 16px }
@@ -79,7 +87,7 @@
 @media (max-width: 700px) {
   .toolbar-right { gap: 0 }
   .toolbar-right button { padding-inline: 9px; height: 38px }
-  .toolbar-count, #document-update, #toolbar-edit { display: none }
+  .toolbar-count, #document-update, .toolbar-sep, #toolbar-editor-group, #toolbar-theme { display: none }
   #find-button { margin: 0 }
   #toggle-library { padding-inline: 6px }
   .toolbar { padding-inline: 6px }
@@ -164,3 +172,17 @@
 #tab-actions { margin: 10px 0; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
 #tab-name { overflow-wrap: anywhere }
 #commands:hover, #command-list .active, #command-list button:hover, #tab-actions button:hover { background: var(--accent-soft); color: var(--accent) }
+.library-footer #connection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.footer-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; flex: none }
+.footer-actions button { margin-left: 0; padding: 5px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 6px }
+.footer-actions .ui-icon { width: 16px; height: 16px }
+#type-appearance { color: var(--accent); margin-top: 4px; margin-left: 8px }
+#shortcuts-dialog { width: min(560px, 94vw) }
+.shortcuts-note { margin: 0 0 10px }
+#shortcuts-list { max-height: 60dvh; overflow: auto; display: grid; gap: 14px; padding-right: 4px }
+.shortcut-group h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600 }
+.shortcut-group dl { margin: 0 }
+.shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 13px }
+.shortcut-row:last-child { border-bottom: 0 }
+.shortcut-row dd { margin: 0; flex: none }
+.shortcut-row kbd { flex: none; padding: 2px 7px; font-size: 11px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--text); font-family: inherit }

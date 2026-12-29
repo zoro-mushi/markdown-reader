@@ -101,7 +101,7 @@ export function initWorkspace(options) {
   for (const button of $('#width-modes').children) {
     button.onclick = () => preview({ widthMode: button.dataset.width });
   }
-  $('#type-button').append(svgIcon('sliders'));
+  $('#type-button').append(svgIcon('typography'));
   $('#more-type').onclick = () => { $('#appearance-dialog').close(); panel().show('type'); };
   [...$('#presets').children].forEach((b, i) => b.onclick = () => preview(presets[i]));
   [...$('#fonts').children].forEach((b, i) => b.onclick = () => preview({ font: Object.keys(fonts)[i] }));

@@ -1,5 +1,6 @@
 import { initRecords } from './records.js';
 import { initScan } from './scan.js';
+import { matchGlobalShortcut, shortcutLabel, renderShortcutsDialog } from './shortcuts.js';
 import { initWorkspace } from './workspace.js';
 import { initNavigation } from './navigation.js';
 import { initImageViewer } from './image-viewer.js';
@@ -168,7 +169,14 @@ const iconPaths = {
   folderClosed: ['M3.5 5.5h6l2 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1.5 1.5 0 0 1 1.5-1.5Z'],
   folderOpen: ['M3 7.5h6l2 2h9.4a1 1 0 0 1 .96 1.29l-2.2 7.2H3.4a1.4 1.4 0 0 1-1.34-1.82L3 7.5Z'],
   file: ['M6 3.5h8l4 4v13H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z', 'M14 3.5v4h4'],
-  edit: ['M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z']
+  edit: ['M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z'],
+  typography: ['M4 6h11', 'M9.5 6v13', 'M14.5 12h6', 'M17.5 12v7'],
+  palette: ['M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0-4-9Z', 'M7.5 10.5h.01', 'M10.5 7.5h.01', 'M14.5 7.5h.01'],
+  sun: ['M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', 'M12 2v2', 'M12 20v2', 'M4.93 4.93l1.41 1.41', 'M17.66 17.66l1.41 1.41', 'M2 12h2', 'M20 12h2', 'M4.93 19.07l1.41-1.41', 'M17.66 6.34l1.41-1.41'],
+  moon: ['M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z'],
+  scan: ['M4 8V5a1 1 0 0 1 1-1h3', 'M16 4h3a1 1 0 0 1 1 1v3', 'M20 16v3a1 1 0 0 1-1 1h-3', 'M8 20H5a1 1 0 0 1-1-1v-3', 'M7 12h10'],
+  archive: ['M3 5h18v4H3z', 'M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9', 'M10 13h4'],
+  keyboard: ['M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z', 'M6 10h.01', 'M10 10h.01', 'M14 10h.01', 'M18 10h.01', 'M8 14h8']
 };
 function svgIcon(name, className = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -198,8 +206,28 @@ const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon })
 const jump = initReadingJump({ model, pane, capturePosition, restorePosition, svgIcon });
 const chapters = initNavigation({ pane, model, goToAnchor, svgIcon, toast, selectMatch, panel: () => readingPanel });
 const prepareImages = initImageViewer(article, toast);
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const hint = id => shortcutLabel(id, isMac);
+renderShortcutsDialog($('#shortcuts-list'), isMac);
+function openShortcuts() {
+  const dialog = $('#shortcuts-dialog');
+  if (dialog.open) dialog.close();
+  else {
+    $('#doc-dialog').close();
+    dialog.showModal();
+  }
+}
+function toggleThemeMode() {
+  const current = model.preferences.mode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : model.preferences.mode;
+  const next = current === 'dark' ? 'light' : 'dark';
+  updatePreferences({ mode: next });
+  toast(next === 'dark' ? '已切换为深色模式' : '已切换为浅色模式');
+}
 const tools = initReaderTools({
   jump,
+  openShortcuts,
+  toggleThemeMode,
+  shortcutHint: hint,
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
   ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress,
   shutdownService: async () => {
@@ -246,6 +274,13 @@ function applyPreferences() {
   $('#font-label').textContent = `${fontSize} px`;
   document.querySelectorAll('#mode-choices button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   document.querySelectorAll('.swatches button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.accent === accent)));
+  const toolbarTheme = $('#toolbar-theme');
+  if (toolbarTheme) {
+    const themeLabel = `${effectiveMode === 'dark' ? '切换为浅色模式' : '切换为深色模式'}（${hint('toggle-theme')}）`;
+    toolbarTheme.replaceChildren(svgIcon(effectiveMode === 'dark' ? 'sun' : 'moon'));
+    toolbarTheme.title = themeLabel;
+    toolbarTheme.setAttribute('aria-label', themeLabel);
+  }
 }
 let savedPreferences, preferenceRevision = 0;
 const layoutKey = 'moye_pending_layout';
@@ -417,6 +452,11 @@ $('#mode-choices').addEventListener('click', event => { const button = event.tar
 $('.swatches').addEventListener('click', event => { const button = event.target.closest('[data-accent]'); if (button) updatePreferences({ accent: button.dataset.accent }); });
 $('#font-size').addEventListener('input', event => updatePreferences({ fontSize: Number(event.target.value) }));
 $('#appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
+$('#toolbar-theme').addEventListener('click', toggleThemeMode);
+$('#shortcuts-open').addEventListener('click', openShortcuts);
+$('#menu-shortcuts').addEventListener('click', () => { $('#doc-dialog').close(); openShortcuts(); });
+$('#menu-appearance').addEventListener('click', () => { $('#doc-dialog').close(); $('#appearance-dialog').showModal(); });
+$('#type-appearance').addEventListener('click', () => $('#appearance-dialog').showModal());
 document.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 function finishConfirmation(accepted) {
   const resolve = confirmationResolve;
@@ -1293,17 +1333,74 @@ document.addEventListener('mousedown', event => {
 });
 pane.addEventListener('scroll', () => hideSelectionToolbar(), { passive: true });
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.isComposing || $('dialog[open],.diagram.is-expanded')) return;
+  if (event.defaultPrevented || event.isComposing || $('.diagram.is-expanded')) return;
+  const openDialog = $('dialog[open]');
   if (event.key === 'Escape') {
+    if (openDialog) return;
     if (!$('#find-bar').hidden) closeFind();
     else tools.exitFocus();
     return;
   }
-  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
-      event.target.closest('input,textarea,select,[contenteditable]')) return;
-  const key = event.key.toLowerCase();
-  if (key === 'k') { event.preventDefault(); $('#commands').click(); }
-  if (key === 'f' && !model.review.active) { event.preventDefault(); showFind(); }
+  const matched = matchGlobalShortcut(event);
+  if (!matched) return;
+  if (openDialog) {
+    if (matched.id === 'shortcuts' && openDialog.id === 'shortcuts-dialog') {
+      event.preventDefault();
+      openDialog.close();
+    }
+    return;
+  }
+  switch (matched.id) {
+    case 'commands':
+      event.preventDefault();
+      $('#commands').click();
+      break;
+    case 'find':
+      if (model.current && !model.review.active) { event.preventDefault(); showFind(); }
+      break;
+    case 'shortcuts':
+      event.preventDefault();
+      openShortcuts();
+      break;
+    case 'toggle-library':
+      event.preventDefault();
+      $('#toggle-library').click();
+      break;
+    case 'toggle-outline':
+      if (model.current) { event.preventDefault(); $('#toc-toggle').click(); }
+      break;
+    case 'open-editor':
+      if (model.current) { event.preventDefault(); tools.openExternal(); }
+      break;
+    case 'toggle-star':
+      if (model.current) { event.preventDefault(); $('#toolbar-star').click(); }
+      break;
+    case 'toggle-bookmarks':
+      if (model.current && !model.review.active) { event.preventDefault(); $('#bookmark-button').click(); }
+      break;
+    case 'toggle-focus':
+      if (model.current) { event.preventDefault(); $('#focus-mode').click(); }
+      break;
+    case 'toggle-type':
+      if (model.current && !model.review.active) { event.preventDefault(); $('#type-button').click(); }
+      break;
+    case 'toggle-theme':
+      event.preventDefault();
+      toggleThemeMode();
+      break;
+    case 'prev-chapter':
+      if (model.current && !model.review.active && !$('#chapter-steps').hidden && !$('#chapter-prev').disabled) {
+        event.preventDefault();
+        $('#chapter-prev').click();
+      }
+      break;
+    case 'next-chapter':
+      if (model.current && !model.review.active && !$('#chapter-steps').hidden && !$('#chapter-next').disabled) {
+        event.preventDefault();
+        $('#chapter-next').click();
+      }
+      break;
+  }
 });
 $('#toggle-library').addEventListener('click', () => {
   const position = capturePosition();

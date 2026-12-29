@@ -1,6 +1,7 @@
 import { phoneticKeys } from './pinyin.js';
 const $ = selector => document.querySelector(selector);
-export function initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors }) {
+export function initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors, openShortcuts, toggleThemeMode, shortcutHint }) {
+  const keyHint = typeof shortcutHint === 'function' ? shortcutHint : () => '';
   const dialog = $('#command-dialog');
   const input = $('#command-query');
   const list = $('#command-list');
@@ -35,12 +36,12 @@ export function initCommands({ tabs, readIds, model, openDocument, openLibrary, 
     }
     if (model.current) {
       if (!model.review.active) {
-        add('查找正文', () => $('#find-button').click(), /Mac/.test(navigator.platform) ? '⌘ F' : 'Ctrl F');
-        add('阅读排版', () => $('#type-button').click());
-        add('文档书签', () => $('#bookmark-button').click());
+        add('查找正文', () => $('#find-button').click(), keyHint('find') || (/Mac/.test(navigator.platform) ? '⌘ F' : 'Ctrl F'));
+        add('阅读排版', () => $('#type-button').click(), keyHint('toggle-type'));
+        add('文档书签', () => $('#bookmark-button').click(), keyHint('toggle-bookmarks'));
         add('章节目录', () => $('#chapter-index').click());
-        for (const [name, id] of [['上一节', 'chapter-prev'], ['下一节', 'chapter-next']]) {
-          if (!$('#chapter-steps').hidden && !$('#' + id).disabled) add(name, () => $('#' + id).click());
+        for (const [name, id, keyId] of [['上一节', 'chapter-prev', 'prev-chapter'], ['下一节', 'chapter-next', 'next-chapter']]) {
+          if (!$('#chapter-steps').hidden && !$('#' + id).disabled) add(name, () => $('#' + id).click(), keyHint(keyId));
         }
         add('返回顶部', jump.top);
         if (jump.canReturn()) add('返回原处', jump.back);
@@ -51,18 +52,22 @@ export function initCommands({ tabs, readIds, model, openDocument, openLibrary, 
       add('全部标签', () => open(true));
       add('恢复误关标签', reopen);
       add(document.body.classList.contains('focus-reading') ? '退出专注阅读' : '专注阅读',
-        () => $('#focus-mode').click(), 'Esc 退出');
+        () => $('#focus-mode').click(), document.body.classList.contains('focus-reading') ? 'Esc' : keyHint('toggle-focus'));
+      add('展开 / 收起右侧栏', () => $('#toc-toggle').click(), keyHint('toggle-outline'));
       for (const [name, id] of [['标签管理','menu-tabs'], ['查看批注与高亮','annotation-button'],
         ['挖空复习','cloze-button'], ['定位当前文档','locate'], ['打开所在文件夹','reveal-file']]) add(name, () => $('#' + id).click());
       if (openExternal && preferredEditor && availableEditors) {
         const pref = preferredEditor();
-        add('在外部编辑器中打开', () => openExternal(), pref.label);
+        add('在外部编辑器中打开', () => openExternal(), [pref.label, keyHint('open-editor')].filter(Boolean).join(' · '));
         for (const item of availableEditors()) {
           const label = item.id === 'default' ? '用系统默认程序打开' : `用 ${item.label} 编辑`;
           add(label, () => openExternal(model.current.id, item.id), item.id === 'default' ? '' : item.id);
         }
       }
     }
+    add('展开 / 收起左侧文档库', () => $('#toggle-library').click(), keyHint('toggle-library'));
+    if (toggleThemeMode) add('切换浅色 / 深色主题', toggleThemeMode, keyHint('toggle-theme'));
+    if (openShortcuts) add('快捷键一览', openShortcuts, keyHint('shortcuts'));
     add('文档库扫描详情', () => $('#scan-open').click());
     add('筛选文档库', () => { if (openLibrary() !== false) $('#file-query').focus(); });
     for (const [name, id] of [['最近阅读','recent-docs'], ['我的收藏','saved-docs'], ['阅读外观与主题','appearance'],

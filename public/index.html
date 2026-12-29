@@ -59,7 +59,16 @@
     <nav id="file-list" class="file-list" aria-label="文档列表"></nav>
     <div id="library-warning" class="library-warning" role="status"></div>
     <div id="storage-warning" class="library-warning" role="status" hidden></div>
-    <footer class="library-footer"><span class="status-dot"></span><span id="connection">本地文件 · 自动更新</span><button id="scan-open" title="文档库扫描详情" aria-label="文档库扫描详情"></button><button id="backup-open" title="学习数据与备份" aria-label="学习数据与备份"></button><button id="appearance" aria-label="阅读外观设置" title="阅读外观">◐</button></footer>
+    <footer class="library-footer">
+      <span class="status-dot"></span>
+      <span id="connection">本地文件 · 自动更新</span>
+      <div class="footer-actions">
+        <button id="scan-open" title="文档库扫描详情" aria-label="文档库扫描详情"></button>
+        <button id="backup-open" title="学习数据与备份" aria-label="学习数据与备份"></button>
+        <button id="shortcuts-open" title="快捷键一览" aria-label="快捷键一览"></button>
+        <button id="appearance" aria-label="阅读外观设置" title="阅读外观与主题">◐</button>
+      </div>
+    </footer>
   </aside>
   <div id="library-resizer" class="sidebar-resizer" role="separator" tabindex="0" aria-label="调整文档库宽度" aria-orientation="vertical" aria-controls="library" title="拖拽调整宽度；双击恢复默认；方向键微调"></div>
   <main class="workspace">
@@ -71,15 +80,22 @@
       <button id="fold-tools" class="focus-only" aria-expanded="true">收起工具栏</button>
       <button id="breadcrumb" class="breadcrumb" title="文档信息与操作" disabled>你的私人阅读空间</button>
       <div class="toolbar-right">
-        <button id="type-button" title="阅读排版" aria-label="阅读排版"></button>
-        <button id="bookmark-button" title="文档书签" aria-label="文档书签"></button>
         <button id="toolbar-star" hidden></button>
-        <button id="toolbar-edit" hidden></button>
+        <div id="toolbar-editor-group" class="toolbar-editor-group" hidden>
+          <button id="toolbar-edit" type="button"></button>
+          <button id="toolbar-edit-menu" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="选择外部编辑器" title="切换外部编辑器" hidden></button>
+          <div id="toolbar-editor-popover" class="editor-popover" role="menu" hidden></div>
+        </div>
+        <span class="toolbar-sep" data-doc-sep hidden aria-hidden="true"></span>
         <button id="annotation-button" title="查看标注" aria-label="标注"><span class="btn-text">标注</span><span id="annotation-count" class="toolbar-count" hidden>0</span></button>
         <button id="cloze-button" title="管理挖空" aria-label="挖空"><span class="btn-text">挖空</span><span id="cloze-count" class="toolbar-count" hidden>0</span></button>
-        <button id="find-button" title="查找正文（Ctrl+F）" aria-label="查找正文"><span class="btn-text">查找</span></button>
+        <button id="mark-options" title="阅读标记显示设置" aria-label="阅读标记" aria-expanded="false" aria-controls="mark-settings"></button>
+        <button id="bookmark-button" title="文档书签" aria-label="文档书签"></button>
+        <button id="find-button" title="查找正文" aria-label="查找正文"><span class="btn-text">查找</span></button>
         <button id="toc-toggle" title="章节目录" aria-label="收起章节目录" aria-expanded="true"><span class="btn-text">目录</span></button>
-        <button id="mark-options" title="阅读标记" aria-label="阅读标记" aria-expanded="false" aria-controls="mark-settings"></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button id="type-button" title="阅读排版" aria-label="阅读排版"></button>
+        <button id="toolbar-theme" type="button" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题"></button>
         <button id="focus-mode" title="专注阅读" aria-label="专注阅读" aria-pressed="false" disabled></button>
         <button id="doc-menu" title="更多文档操作" aria-label="更多文档操作" disabled></button>
       </div>
@@ -149,6 +165,7 @@
             </div>
             <small id="type-saved"></small>
             <button id="type-reset">恢复默认</button>
+            <button id="type-appearance" type="button">明暗与主题色…</button>
           </div>
           <footer>
             <p id="type-hint" role="status"></p>
@@ -262,6 +279,8 @@
     <button id="copy-relative">复制相对路径</button>
     <button id="menu-tabs">标签管理</button>
     <button id="menu-backup">学习数据与备份</button>
+    <button id="menu-appearance" type="button">阅读外观与主题</button>
+    <button id="menu-shortcuts" type="button">快捷键一览</button>
     <button id="menu-add">添加文件夹</button>
   </dialog>
   <dialog id="folder-dialog"><form id="folder-form"><div class="dialog-heading"><h2>添加文档文件夹</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div><p>直接读取文件夹内的 Markdown，包括子文件夹。原文件保留在原处。</p><button type="button" id="pick-folder" hidden>选择本地文件夹</button><label for="folder-path">文件夹完整路径</label><input id="folder-path" name="path" placeholder="例如 D:\Notes\Handbooks" required autocomplete="off"><p class="field-note">可从资源管理器地址栏复制路径后粘贴。</p><p id="folder-error" class="error" role="alert"></p><button type="submit" class="primary">添加并读取</button></form></dialog>
@@ -277,6 +296,11 @@
       <button type="button" data-format="png">复制 PNG 图片</button>
     </div>
   </div>
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="dialog-heading"><h2 id="shortcuts-title">快捷键一览</h2><button type="button" class="close-dialog" aria-label="关闭">×</button></div>
+    <p class="shortcuts-note">全部全局快捷键均使用修饰键组合，避免单键误触与正文查找输入冲突。</p>
+    <div id="shortcuts-list"></div>
+  </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

@@ -3,7 +3,7 @@ export function initScan({ model, api, svgIcon, applyLibrary, canLeave, review, 
   const dialog = $('#scan-dialog'), range = $('#scan-range'), run = $('#scan-run');
   const result = $('#scan-result'), open = $('#scan-open'), warning = $('#library-warning');
   let info, messages;
-  open.append(svgIcon('folderOpen'));
+  open.append(svgIcon('scan'));
   function draw() {
     if (!info) return;
     const { documents, directories, limits, duration, priority } = info;

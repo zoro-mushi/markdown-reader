@@ -152,7 +152,7 @@ export function initBackup({ model, svgIcon, confirmInApp, canRestore, restored 
   };
   for (const id of ['#backup-open', '#menu-backup']) {
     const button = $(id);
-    button.prepend(svgIcon('copy'));
+    button.prepend(svgIcon('archive'));
     button.onclick = () => {
       $('#doc-dialog').close();
       dialog.showModal();

@@ -6,7 +6,8 @@ const $ = selector => document.querySelector(selector);
 
 export function initReaderTools({
   model, api, svgIcon, toast, openDocument, showFolderDialog, renderLibrary, loadBrowserPreference, saveBrowserPreference,
-  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService
+  ensureDocumentVisible, refreshSidebarWidths, capturePosition, restorePosition, updateProgress, jump, shutdownService,
+  openShortcuts, toggleThemeMode, shortcutHint
 }) {
   const body = document.body;
   const dialog = $('#doc-dialog');
@@ -19,14 +20,36 @@ export function initReaderTools({
     'annotation-button': 'marker', 'cloze-button': 'gap', 'find-button': 'search',
     'toc-toggle': 'outline', 'focus-mode': 'focus', 'doc-menu': 'more', locate: 'locate',
     'menu-locate': 'locate', 'reveal-file': 'folderOpen', 'copy-path': 'copy',
-    'copy-relative': 'copy', 'menu-tabs': 'panel', 'menu-add': 'plus', 'pick-folder': 'folderOpen'
+    'copy-relative': 'copy', 'menu-tabs': 'panel', 'menu-add': 'plus', 'pick-folder': 'folderOpen',
+    'menu-appearance': 'palette', 'menu-shortcuts': 'keyboard', 'shortcuts-open': 'keyboard'
   };
   for (const [id, icon] of Object.entries(icons)) document.getElementById(id).prepend(svgIcon(icon));
   for (const [selector, icon] of Object.entries({
     '#toggle-library': 'panel', '.brand-icon': 'book', '.add-folder span': 'plus',
     '.hidden-icon': 'eye', '.sort-icon': 'sort', '.folder-toggle-all-icon': 'collapse',
-    '#appearance': 'sliders', '.file-search span:last-child': 'search'
+    '#appearance': 'palette', '.file-search span:last-child': 'search'
   })) $(selector).replaceChildren(svgIcon(icon));
+
+  const formatHint = typeof shortcutHint === 'function' ? shortcutHint : () => '';
+  const withHint = (base, id) => {
+    const key = formatHint(id);
+    return key ? `${base}（${key}）` : base;
+  };
+  const cmdKbd = $('#commands kbd');
+  if (cmdKbd && formatHint('commands')) cmdKbd.textContent = formatHint('commands').replaceAll('+', ' ');
+  const menuShortcuts = $('#menu-shortcuts');
+  if (menuShortcuts && formatHint('shortcuts')) {
+    const kbd = document.createElement('kbd');
+    kbd.textContent = formatHint('shortcuts');
+    menuShortcuts.append(kbd);
+  }
+  $('#toggle-library').title = withHint('文档库', 'toggle-library');
+  $('#toc-toggle').title = withHint('章节目录', 'toggle-outline');
+  $('#find-button').title = withHint('查找正文', 'find');
+  $('#type-button').title = withHint('阅读排版', 'toggle-type');
+  $('#bookmark-button').title = withHint('文档书签', 'toggle-bookmarks');
+  $('#shortcuts-open').title = withHint('快捷键一览', 'shortcuts');
+  focus.title = withHint('专注阅读', 'toggle-focus');
 
   let preferredEditorId = loadBrowserPreference('moye_external_editor', '', value => value, value => typeof value === 'string');
   function availableEditors() {
@@ -47,32 +70,21 @@ export function initReaderTools({
   }
   const quickEditorMenu = $('#quick-editor-menu');
   const quickOpenMenu = $('#quick-open-menu');
+  const toolbarEditorGroup = $('#toolbar-editor-group');
+  const toolbarEditMenu = $('#toolbar-edit-menu');
+  const toolbarEditorPopover = $('#toolbar-editor-popover');
   function closeEditorMenu() {
-    if (quickEditorMenu.hidden) return;
-    quickEditorMenu.hidden = true;
-    quickOpenMenu.setAttribute('aria-expanded', 'false');
+    if (!quickEditorMenu.hidden) {
+      quickEditorMenu.hidden = true;
+      quickOpenMenu.setAttribute('aria-expanded', 'false');
+    }
+    if (!toolbarEditorPopover.hidden) {
+      toolbarEditorPopover.hidden = true;
+      toolbarEditMenu.setAttribute('aria-expanded', 'false');
+    }
   }
-  function syncEditors() {
-    const list = availableEditors();
-    const pref = preferredEditor();
-    const label = editorActionLabel(pref);
-    const toolbarEdit = $('#toolbar-edit');
-    toolbarEdit.hidden = !model.current;
-    toolbarEdit.disabled = !model.current;
-    toolbarEdit.title = label;
-    toolbarEdit.setAttribute('aria-label', label);
-    toolbarEdit.replaceChildren(svgIcon('edit'));
-
-    const quickBtn = $('#quick-open-editor');
-    quickBtn.disabled = !model.current;
-    quickBtn.title = label;
-    quickBtn.replaceChildren(svgIcon('edit'), label);
-
-    quickOpenMenu.hidden = list.length <= 1;
-    quickOpenMenu.disabled = !model.current;
-    quickOpenMenu.replaceChildren(svgIcon('chevron'));
-
-    quickEditorMenu.replaceChildren();
+  function populateEditorMenu(container, list, pref) {
+    container.replaceChildren();
     for (const item of list) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -83,11 +95,39 @@ export function initReaderTools({
         closeEditorMenu();
         openExternal(model.current?.id, item.id);
       };
-      quickEditorMenu.append(btn);
+      container.append(btn);
     }
+  }
+  function syncEditors() {
+    const list = availableEditors();
+    const pref = preferredEditor();
+    const label = editorActionLabel(pref);
+    const hasDoc = Boolean(model.current);
+    toolbarEditorGroup.hidden = !hasDoc;
+    const toolbarEdit = $('#toolbar-edit');
+    toolbarEdit.hidden = !hasDoc;
+    toolbarEdit.disabled = !hasDoc;
+    toolbarEdit.title = withHint(label, 'open-editor');
+    toolbarEdit.setAttribute('aria-label', label);
+    toolbarEdit.replaceChildren(svgIcon('edit'));
+
+    toolbarEditMenu.hidden = list.length <= 1;
+    toolbarEditMenu.disabled = !hasDoc;
+    toolbarEditMenu.replaceChildren(svgIcon('chevron'));
+    populateEditorMenu(toolbarEditorPopover, list, pref);
+
+    const quickBtn = $('#quick-open-editor');
+    quickBtn.disabled = !hasDoc;
+    quickBtn.title = withHint(label, 'open-editor');
+    quickBtn.replaceChildren(svgIcon('edit'), label);
+
+    quickOpenMenu.hidden = list.length <= 1;
+    quickOpenMenu.disabled = !hasDoc;
+    quickOpenMenu.replaceChildren(svgIcon('chevron'));
+    populateEditorMenu(quickEditorMenu, list, pref);
 
     const openEditor = $('#open-editor');
-    openEditor.disabled = !model.current;
+    openEditor.disabled = !hasDoc;
     openEditor.replaceChildren(svgIcon('edit'), label);
 
     const choices = $('#doc-editor-choices');
@@ -99,7 +139,7 @@ export function initReaderTools({
       btn.className = 'editor-choice';
       btn.setAttribute('aria-pressed', String(item.id === pref.id));
       btn.textContent = item.label;
-      btn.disabled = !model.current;
+      btn.disabled = !hasDoc;
       btn.onclick = async () => {
         if (await openExternal(model.current?.id, item.id)) dialog.close();
       };
@@ -128,21 +168,46 @@ export function initReaderTools({
   quickOpenMenu.onclick = event => {
     event.stopPropagation();
     const open = quickEditorMenu.hidden;
-    quickEditorMenu.hidden = !open;
-    quickOpenMenu.setAttribute('aria-expanded', String(open));
-    if (open) quickEditorMenu.firstChild?.focus({ preventScroll: true });
+    closeEditorMenu();
+    if (open) {
+      quickEditorMenu.hidden = false;
+      quickOpenMenu.setAttribute('aria-expanded', 'true');
+      quickEditorMenu.firstChild?.focus({ preventScroll: true });
+    }
+  };
+  toolbarEditMenu.onclick = event => {
+    event.stopPropagation();
+    const open = toolbarEditorPopover.hidden;
+    closeEditorMenu();
+    if (open) {
+      toolbarEditorPopover.hidden = false;
+      toolbarEditMenu.setAttribute('aria-expanded', 'true');
+      toolbarEditorPopover.firstChild?.focus({ preventScroll: true });
+    }
   };
   document.addEventListener('click', event => {
     if (!quickEditorMenu.hidden && !quickEditorMenu.contains(event.target) && !quickOpenMenu.contains(event.target)) {
-      closeEditorMenu();
+      quickEditorMenu.hidden = true;
+      quickOpenMenu.setAttribute('aria-expanded', 'false');
+    }
+    if (!toolbarEditorPopover.hidden && !toolbarEditorPopover.contains(event.target) && !toolbarEditMenu.contains(event.target)) {
+      toolbarEditorPopover.hidden = true;
+      toolbarEditMenu.setAttribute('aria-expanded', 'false');
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !quickEditorMenu.hidden && !document.querySelector('dialog[open]')) {
-      event.preventDefault();
-      event.stopPropagation();
-      closeEditorMenu();
-      quickOpenMenu.focus({ preventScroll: true });
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (!toolbarEditorPopover.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeEditorMenu();
+        toolbarEditMenu.focus({ preventScroll: true });
+      } else if (!quickEditorMenu.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeEditorMenu();
+        quickOpenMenu.focus({ preventScroll: true });
+      }
     }
   }, true);
   $('#toolbar-edit').onclick = $('#quick-open-editor').onclick = () => openExternal(model.current?.id);
@@ -155,7 +220,7 @@ export function initReaderTools({
   }
   const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument, openExternal, preferredEditor });
   const tabs = initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast, openExternal, preferredEditor });
-  initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors });
+  initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors, openShortcuts, toggleThemeMode, shortcutHint: formatHint });
   $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
@@ -177,6 +242,7 @@ export function initReaderTools({
     for (const button of [focus, $('#doc-menu'), $('#breadcrumb'), $('#locate')]) button.disabled = !doc;
     headings = doc ? [...$('#article').querySelectorAll('h1,h2,h3,h4,h5,h6')] : [];
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
+    document.querySelectorAll('[data-doc-sep]').forEach(el => { el.hidden = !doc; });
     favorites.sync();
     syncEditors();
     if (doc && record) {
@@ -211,7 +277,7 @@ export function initReaderTools({
     restorePosition(position);
     updateProgress();
   };
-  $('#focus-settings').append(svgIcon('sliders'));
+  $('#focus-settings').append(svgIcon('palette'));
   $('#focus-settings').onclick = () => $('#appearance-dialog').showModal();
   $('#focus-marks').append(svgIcon('eye'));
   $('#focus-marks').onclick = () => {
@@ -227,7 +293,7 @@ export function initReaderTools({
     $('#focus-marks').setAttribute('aria-pressed', 'false');
     focus.focus({ preventScroll: true });
     focus.setAttribute('aria-pressed', String(on));
-    focus.title = on ? '退出专注阅读（Esc）' : '专注阅读';
+    focus.title = on ? '退出专注阅读（Esc）' : withHint('专注阅读', 'toggle-focus');
     focus.setAttribute('aria-label', focus.title);
     focus.replaceChildren(svgIcon(on ? 'exit' : 'focus'));
     $('#focus-progress').hidden = !on;
@@ -309,5 +375,5 @@ export function initReaderTools({
     }
   }
   syncEditors();
-  return { sync, syncEditors, favorites, startupTab: tabs.startup, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
+  return { sync, syncEditors, openExternal, favorites, startupTab: tabs.startup, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

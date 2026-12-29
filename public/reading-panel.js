@@ -517,7 +517,7 @@ export function initReadingPanel({
     settings.hidden = !settings.hidden;
     $('#mark-options').setAttribute('aria-expanded', String(!settings.hidden));
   }
-  $('#mark-options').append(svgIcon('sliders'));
+  $('#mark-options').append(svgIcon('eye'));
   $('#close-panel').append(svgIcon('close'));
   $('#mark-options').onclick = $('#panel-settings').onclick = toggleSettings;
   document.addEventListener('pointerdown', event => {
