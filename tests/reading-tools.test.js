@@ -1,4 +1,5 @@
 import { imageScale, resolveImageWidths } from '../public/table-image.js';
+import { isAssetImagePath, assetTitle } from '../public/image-viewer.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFavorites } from '../public/favorites.js';
@@ -131,4 +132,19 @@ test('Long header classification keeps short and medium CJK/ASCII headers single
   assert.equal(isLongHeaderText('最后更新时间'), false);
   assert.equal(isLongHeaderText('Last Updated Time'), false);
   assert.equal(isLongHeaderText('本年度第一季度各部门实际完成进度与预算偏差说明'), true);
+});
+
+test('Asset image path check and title fallback handle extensions, nested images and filenames', () => {
+  for (const name of ['a.png', 'B.PNG', 'dir/photo.JPEG', '图.webp', './assets/task.svg', 'x.avif', 'y.bmp', 'z.ico', 'c.gif']) {
+    assert.equal(isAssetImagePath(name), true, name);
+  }
+  for (const name of ['doc.pdf', 'notes.md', 'archive.zip', 'png', '', null, undefined]) {
+    assert.equal(isAssetImagePath(name), false, String(name));
+  }
+  const urlWithPath = new URL('http://127.0.0.1:4318/api/asset?doc=1&path=..%2Fassets%2Ftask%20dispatch.PNG');
+  assert.equal(assetTitle(urlWithPath, { querySelector: () => ({ alt: ' 嵌套图片说明 ' }), textContent: '链接文本' }), '嵌套图片说明');
+  assert.equal(assetTitle(urlWithPath, { querySelector: () => ({ alt: '   ' }), textContent: '链接文本' }), 'task dispatch.PNG');
+  const urlWithoutPath = new URL('http://127.0.0.1:4318/api/asset?doc=1');
+  assert.equal(assetTitle(urlWithoutPath, { querySelector: () => null, textContent: ' 查看原图 ' }), '查看原图');
+  assert.equal(assetTitle(urlWithoutPath, { querySelector: () => null, textContent: '  ' }), '图片');
 });

@@ -29,15 +29,20 @@ test('Example tour reaches every article and resolves internal links, headings a
     const doc = await library.document(id);
     assert(doc.headings.length > 0, doc.relativePath);
     for (const [, ref] of doc.html.matchAll(/<a [^>]*href="([^"]*)"/g)) {
-      const url = new URL(ref, 'http://localhost/');
+      const normalized = ref.replaceAll('&amp;', '&');
+      const url = new URL(normalized, 'http://localhost/');
       if (url.origin !== 'http://localhost') continue;
-      const target = ref.startsWith('#') ? id : url.searchParams.get('doc');
-      assert.equal(url.pathname, '/', doc.relativePath + ' → ' + ref);
-      assert(library.files.has(target), ref);
+      if (url.pathname === '/api/asset') {
+        await library.asset(id, url.searchParams.get('path'));
+        continue;
+      }
+      const target = normalized.startsWith('#') ? id : url.searchParams.get('doc');
+      assert.equal(url.pathname, '/', doc.relativePath + ' → ' + normalized);
+      assert(library.files.has(target), normalized);
       queue.push(target);
       if (url.hash) {
         const anchor = decodeURIComponent(url.hash.slice(1));
-        assert((await library.document(target)).headings.some(h => h.id === 'md-' + anchor || h.id === anchor), ref);
+        assert((await library.document(target)).headings.some(h => h.id === 'md-' + anchor || h.id === anchor), normalized);
       }
     }
     for (const [, ref] of doc.html.matchAll(/<img [^>]*src="([^"]*)"/g)) {

@@ -68,6 +68,7 @@ test('Markdown assigns stable block anchors for annotating headings, code and di
 test('Library discovers subdirectories, resolves links and notices external edits and renames', async t => {
   const fixtureData = await fixture(t);
   const { notes, dataDir } = fixtureData;
+  await fs.writeFile(path.join(notes, 'main.md'), '# 主文档\n\n正文\n\n[其他](./sub/other.md#章节)\n\n[页内](#主文档)\n\n[查看原图](./sub/picture.svg)\n\n![图片](./sub/picture.svg)');
   const library = await new Library(dataDir).init();
   await library.addRoot(notes);
   assert.equal(library.files.size, 2);
@@ -78,6 +79,9 @@ test('Library discovers subdirectories, resolves links and notices external edit
   const original = await library.document(main.id);
   assert.match(original.html, new RegExp(`doc=${other.id}`));
   assert.match(original.html, /\/api\/asset\?/);
+  assert.match(original.html, /<a href="\/api\/asset\?[^"]*" draggable="false" target="_blank" rel="noopener noreferrer">查看原图<\/a>/);
+  assert.match(original.html, new RegExp(`<a href="/\\?doc=${other.id}#[^"]*" draggable="false">其他</a>`));
+  assert.match(original.html, /<a href="#[^"]*" draggable="false">页内<\/a>/);
   const progress = { id: main.id, anchor: '主文档', quote: '正文', offset: -22, ratio: 0.4 };
   await library.progress(progress);
   await library.preferences({ mode: 'dark', accent: 'purple', fontSize: 20 });
@@ -143,6 +147,11 @@ test('HTTP serves reader and local Mermaid, authenticates writes and blocks fore
   const doc = await (await fetch(`${origin}/api/document?id=${listing.files[0].id}`)).json();
   assert.ok(doc.html);
   assert.ok(doc.stats.words > 0);
+  await fs.writeFile(path.join(notes, 'sub', 'UPPER.PNG'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const mainFile = listing.files.find(file => file.name === 'main.md');
+  const upperAsset = await fetch(`${origin}/api/asset?doc=${encodeURIComponent(mainFile.id)}&path=${encodeURIComponent('./sub/UPPER.PNG')}`);
+  assert.equal(upperAsset.status, 200);
+  assert.equal(upperAsset.headers.get('content-type'), 'image/png');
   assert.equal((await post('system/reveal-document', { path: notes })).status, 400);
   assert.equal((await fetch(origin + '/api/system/pick-folder', { method: 'POST' })).status, 403);
   assert.equal((await post('preferences', { mode: 'dark', accent: 'amber', fontSize: 20 })).status, 200);

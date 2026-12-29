@@ -205,7 +205,7 @@ const { renderLibrary, ensureDocumentVisible, selectFile } = initTree({
 const renderDiagrams = initDiagrams({ model, article, element, toast, svgIcon });
 const jump = initReadingJump({ model, pane, capturePosition, restorePosition, svgIcon });
 const chapters = initNavigation({ pane, model, goToAnchor, svgIcon, toast, selectMatch, panel: () => readingPanel });
-const prepareImages = initImageViewer(article, toast);
+const imageViewer = initImageViewer(article, toast);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const hint = id => shortcutLabel(id, isMac);
 renderShortcutsDialog($('#shortcuts-list'), isMac);
@@ -1126,7 +1126,7 @@ async function openDocument(id, { refresh = false, hash = '', fromHistory = fals
     $('#document-update').textContent = refresh ? '已同步最新内容' : '与源文件保持同步';
     document.title = `${data.title} · 鎏页`;
     chapters.render(data.headings);
-    prepareImages();
+    imageViewer.prepare();
     workspace.indexDocument();
     selectFile(id);
     document.body.classList.remove('library-mobile');
@@ -1193,6 +1193,24 @@ article.addEventListener('click', async event => {
     await openDocument(url.searchParams.get('doc'), { hash: url.hash.slice(1) });
   } else if (url.origin === location.origin && link.getAttribute('href')?.startsWith('#')) {
     event.preventDefault(); goToAnchor(url.hash.slice(1), true);
+  } else if (url.origin === location.origin && url.pathname === '/api/asset') {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && link.contains(selection.anchorNode)) {
+      event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    await imageViewer.openAsset(url, link);
+  } else if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) {
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && link.contains(selection.anchorNode)) return;
+    const nestedImg = link.querySelector('img');
+    if (nestedImg?.naturalWidth && nestedImg?.naturalHeight &&
+        new URL(nestedImg.currentSrc || nestedImg.src, location.href).href === url.href) {
+      event.preventDefault();
+      imageViewer.show(nestedImg, link, nestedImg.alt || link.textContent.trim() || '图片');
+    }
   }
 });
 // Restore the original entry before asking. Replay only the approved traversal.

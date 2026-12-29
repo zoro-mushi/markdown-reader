@@ -28,7 +28,7 @@ export async function createReader({
   const send = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); };
   const file = async (res, filename) => {
     const bytes = await fs.readFile(filename);
-    res.writeHead(200, { 'Content-Type': types[path.extname(filename)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': types[path.extname(filename).toLowerCase()] || 'application/octet-stream' });
     res.end(bytes);
   };
   const server = http.createServer(async (req, res) => {
