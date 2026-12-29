@@ -20,7 +20,7 @@
 #type-hint, #scan-result, #bookmark-quote { background: var(--accent-soft); color: var(--accent); line-height: 1.7; font-size: 13px; padding: 12px; border-radius: 8px; overflow-wrap: anywhere }
 #bookmark-pins { position: relative; height: 0 }
 #bookmark-pins button { position: absolute; left: -25px; width: 24px; padding: 4px; color: var(--accent); opacity: .5; z-index: 1 }
-#bookmark-pins button:is(.saved,:hover,:focus-visible) { opacity: 1 }
+#bookmark-pins button:is(.saved,:hover,.hovered,:focus-visible) { opacity: 1 }
 #bookmark-pins .saved svg { fill: currentColor }
 .bookmark-target { outline: 2px solid var(--accent); outline-offset: 3px }
 #bookmark-list { overflow-wrap: anywhere }

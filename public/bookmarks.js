@@ -40,7 +40,11 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
   const box = $('#bookmarks-pane'), list = $('#bookmark-list'), pins = $('#bookmark-pins');
   const dialog = $('#bookmark-dialog'), input = $('#bookmark-name');
   const scope = [...$('#bookmark-scope').children];
-  let blocks = [], texts = [], sections = [], all = false, repair, editing, frame;
+  let blocks = [], blockIndex = new Map(), texts = [], sections = [], all = false, repair, editing, frame;
+  let pinState = null, rendered = new Map(), hovered = -1, focused = -1;
+  const blockSelector = 'h1,h2,h3,h4,h5,h6,p[data-block],li[data-block],blockquote[data-block],pre[data-block],.code-block';
+  const pinBuffer = 220;
+  const maxPinnedTabStops = 200;
   $('#bookmark-button').append(svgIcon('bookmark'));
   $('#all-bookmarks').prepend(svgIcon('bookmark'));
   $('#all-bookmarks').onclick = () => {
@@ -71,10 +75,42 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
       return true;
     } catch (error) { toast('未保存书签：' + error.message); return false; }
   }
+  function clearPins() {
+    pinState = null;
+    rendered.clear();
+    hovered = -1;
+    focused = -1;
+    pins.replaceChildren();
+  }
+  function findFirstBlock(limit, start = 0) {
+    let low = start, high = blocks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (blocks[mid].getBoundingClientRect().bottom <= limit) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  function findLastBlock(limit, start = 0) {
+    let low = start, high = blocks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (blocks[mid].getBoundingClientRect().top < limit) low = mid + 1;
+      else high = mid;
+    }
+    return low - 1;
+  }
+  function anchorIndex(paneRect = pane.getBoundingClientRect()) {
+    if (!blocks.length) return -1;
+    const index = findFirstBlock(paneRect.top + 20);
+    return index < blocks.length ? index : blocks.length - 1;
+  }
   function indexDocument() {
-    blocks = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6,p[data-block],li[data-block],blockquote[data-block],pre[data-block],.code-block')]
+    clearPins();
+    blocks = [...article.querySelectorAll(blockSelector)]
       .filter(el => el.textContent.trim() && !el.closest('table,.diagram') &&
         !(el.matches('li') && el.querySelector(':scope > p[data-block]')));
+    blockIndex = new Map(blocks.map((el, i) => [el, i]));
     let heading = '';
     sections = blocks.map(block => {
       if (block.matches('h1,h2,h3,h4,h5,h6')) heading = block.id;
@@ -210,19 +246,128 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
     if (!input.value.trim()) return toast('请输入书签名称');
     if (change(snapshot, row.id, { ...row, name: input.value.trim() })) dialog.close();
   };
-  function place() {
-    cancelAnimationFrame(frame);
-    if (box.hidden) return;
+  function createPin(i) {
+    const saved = pinState.at.get(i);
+    const button = action('', () => pin(i, pinState.snapshot, saved), saved ? 'saved' : '');
+    button.dataset.index = String(i);
+    button.title = repair ? '定位到此段落' : saved ? saved.name : '添加段落书签';
+    button.setAttribute('aria-label', button.title);
+    button.append(svgIcon(repair ? 'locate' : 'bookmark'));
+    return button;
+  }
+  function syncPins() {
+    if (!pinState || box.hidden || pins.hidden || !blocks.length) return;
+    const paneRect = pane.getBoundingClientRect();
+    const first = findFirstBlock(paneRect.top - pinBuffer);
+    const last = findLastBlock(paneRect.bottom + pinBuffer, first);
+    const desired = new Set();
+    for (let i = first; i <= last; i++) desired.add(i);
+    if (!repair && pinState.at.size <= maxPinnedTabStops) {
+      for (const i of pinState.at.keys()) {
+        if (i >= 0 && i < blocks.length) desired.add(i);
+      }
+    }
+    const keyboardEntry = focused >= 0 && focused < blocks.length ? focused : anchorIndex(paneRect);
+    if (keyboardEntry >= 0) desired.add(keyboardEntry);
+    if (hovered >= 0 && hovered < blocks.length) desired.add(hovered);
+    let mutated = false;
+    for (const [i, button] of rendered) {
+      if (!desired.has(i)) {
+        button.remove();
+        rendered.delete(i);
+        mutated = true;
+      }
+    }
+    const ordered = [...desired].sort((a, b) => a - b);
+    for (const i of ordered) {
+      let button = rendered.get(i);
+      if (!button) {
+        button = createPin(i);
+        rendered.set(i, button);
+        mutated = true;
+      }
+      const saved = !repair && pinState.at.has(i);
+      button.tabIndex = (saved || i === keyboardEntry) ? 0 : -1;
+      button.classList.toggle('hovered', i === hovered);
+    }
+    if (mutated) {
+      let cursor = pins.firstChild;
+      for (const i of ordered) {
+        const button = rendered.get(i);
+        if (button !== cursor) pins.insertBefore(button, cursor);
+        else cursor = cursor.nextSibling;
+      }
+    }
+    const pinsTop = pins.getBoundingClientRect().top;
+    const offsets = ordered.map(i => [rendered.get(i), blocks[i].getBoundingClientRect().top - pinsTop]);
+    for (const [button, top] of offsets) button.style.top = top + 'px';
+  }
+  function schedulePlace() {
+    if (frame || !pinState || box.hidden || pins.hidden) return;
     frame = requestAnimationFrame(() => {
-      const top = pins.getBoundingClientRect().top;
-      const offsets = blocks.map(el => el.getBoundingClientRect().top - top);
-      [...pins.children].forEach((el, i) => el.style.top = offsets[i] + 'px');
+      frame = 0;
+      syncPins();
     });
   }
-  new ResizeObserver(place).observe(article);
+  function focusPin(next) {
+    if (!blocks.length || !pinState || pins.hidden) return;
+    const index = Math.max(0, Math.min(blocks.length - 1, next));
+    const paneRect = pane.getBoundingClientRect();
+    const blockRect = blocks[index].getBoundingClientRect();
+    if (blockRect.top < paneRect.top + 16 || blockRect.bottom > paneRect.bottom - 16) {
+      pane.scrollTop += blockRect.top - paneRect.top - 48;
+    }
+    focused = index;
+    syncPins();
+    rendered.get(index)?.focus({ preventScroll: true });
+  }
+  new ResizeObserver(schedulePlace).observe(article);
+  new ResizeObserver(schedulePlace).observe(pane);
+  pane.addEventListener('scroll', schedulePlace, { passive: true });
+  window.addEventListener('resize', schedulePlace);
+  article.addEventListener('pointermove', event => {
+    if (!pinState || box.hidden || pins.hidden) return;
+    const el = event.target.closest?.(blockSelector);
+    const next = el && blockIndex.has(el) ? blockIndex.get(el) : -1;
+    if (next === hovered) return;
+    const previous = rendered.get(hovered);
+    if (previous) previous.classList.remove('hovered');
+    hovered = next;
+    const current = rendered.get(hovered);
+    if (current) current.classList.add('hovered');
+    else if (hovered >= 0) schedulePlace();
+  }, { passive: true });
+  $('#document-view').addEventListener('pointerleave', () => {
+    if (hovered < 0) return;
+    rendered.get(hovered)?.classList.remove('hovered');
+    hovered = -1;
+  });
+  pins.addEventListener('focusin', event => {
+    const button = event.target.closest?.('button[data-index]');
+    if (!button) return;
+    focused = Number(button.dataset.index);
+    syncPins();
+  });
+  pins.addEventListener('focusout', event => {
+    if (pins.contains(event.relatedTarget)) return;
+    focused = -1;
+    schedulePlace();
+  });
+  pins.addEventListener('keydown', event => {
+    const button = event.target.closest?.('button[data-index]');
+    if (!button) return;
+    const current = Number(button.dataset.index);
+    if (event.key === 'ArrowDown') { event.preventDefault(); focusPin(current + 1); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); focusPin(current - 1); }
+    else if (event.key === 'Home') { event.preventDefault(); focusPin(0); }
+    else if (event.key === 'End') { event.preventDefault(); focusPin(blocks.length - 1); }
+  });
   function refresh() {
     cancelAnimationFrame(frame);
-    pins.replaceChildren();
+    frame = 0;
+    const prevHovered = hovered;
+    const prevFocused = focused;
+    clearPins();
     list.replaceChildren();
     reviewBox.hidden = controls.hidden = !repair;
     list.hidden = scope[0].parentElement.hidden = $('#bookmark-footer').hidden = !!repair;
@@ -248,7 +393,7 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
       return;
     }
     const positions = new Map(snapshot.rows.map(row => [row, resolve(row).index]));
-    const at = new Map([...positions].map(([row, i]) => [i, row]));
+    const at = new Map([...positions].filter(([, i]) => i >= 0).map(([row, i]) => [i, row]));
     scope[0].textContent = '本文 ' + snapshot.rows.length;
     scope[1].textContent = '全部 ' + entries.reduce((n, e) => n + e.rows.length, 0);
     scope.forEach((button, i) => button.setAttribute('aria-pressed', all === !!i));
@@ -258,22 +403,15 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
       reviewBox.parentElement.scrollTop = 0;
       if (!repair.manual) return;
     }
-    blocks.forEach((block, i) => {
-      const saved = at.get(i);
-      const button = action('', () => pin(i, snapshot, saved), saved ? 'saved' : '');
-      button.title = repair ? '定位到此段落' : saved ? saved.name : '添加段落书签';
-      button.setAttribute('aria-label', button.title);
-      button.append(svgIcon(repair ? 'locate' : 'bookmark'));
-      pins.append(button);
-    });
-    place();
+    pinState = { snapshot, at };
+    if (prevHovered >= 0 && prevHovered < blocks.length) hovered = prevHovered;
+    if (prevFocused >= 0 && prevFocused < blocks.length) focused = prevFocused;
+    syncPins();
     if (repair) return;
     $('#bookmark-add').disabled = !blocks.length;
     $('#bookmark-add').onclick = () => {
-      const top = pane.getBoundingClientRect().top;
-      const i = blocks.findIndex(el => el.getBoundingClientRect().bottom > top + 20);
-      const index = i < 0 ? blocks.length - 1 : i;
-      pin(index, snapshot, at.get(index));
+      const index = anchorIndex();
+      if (index >= 0) pin(index, snapshot, at.get(index));
     };
     entries.sort((a, b) => Number(b.id === current) - Number(a.id === current));
     for (const source of entries) {

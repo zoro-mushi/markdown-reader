@@ -105,13 +105,14 @@ try {
   assert.equal(confirmed.previous, '第三处开头');
   assert.equal(confirmed.id, JSON.parse(original)[0].id);
   await edit(source('新段落', '其他文字', '第三处已改'));
+  await page.locator('#reading-pane').evaluate(el => el.scrollTop = 0);
   await button('重新定位');
-  await click('#bookmark-pins button:nth-child(3)');
+  await click('#bookmark-pins button[data-index="2"]');
   await click('#confirm-cancel');
   await button('取消定位');
   assert.deepEqual(JSON.parse(await stored())[0], confirmed);
   await button('重新定位');
-  await click('#bookmark-pins button:nth-child(3)');
+  await click('#bookmark-pins button[data-index="2"]');
   await click('#confirm-accept');
   await wait('.bookmark-card');
   assert.equal(JSON.parse(await stored())[0].quote, '新段落');

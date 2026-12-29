@@ -40,7 +40,7 @@ flowchart LR
 | [文档统计](./notes/document-statistics.md) | 核对字数、阅读时间、代码行数、图片与标题数量 |
 | [标签、收藏与专注](./notes/reading-workspace.md) | 区分同名标签，从全部标签切换，右击定位、收藏、复制路径，固定、拖动和恢复标签，筛选最近阅读，撤销取消收藏，原位进出专注 |
 | [查找与导航](./notes/search-and-navigation.md) | 折叠目录、复制章节链接、上下节跳转、查看上下文列表，跨粗体和链接查找，恢复筛选，用浏览器前进与后退回到章节 |
-| [长文续读](./scenarios/long-document.md) | 添加多枚书签、跨文档定位、核对同章重复摘录和修复书签，返回顶部和原处，跳转文末，在重复段落间核对续读位置 |
+| [长文续读](./scenarios/long-document.md) | 添加多枚书签、用键盘在段落入口间移动、跨文档定位、核对同章重复摘录和修复书签，返回顶部和原处，跳转文末，在重复段落间核对续读位置 |
 | [表格复制与列宽](./notes/table-playground.md) | 拖动/双击/键盘调整列宽、记忆与重置、表头吸顶与滚动提示，复制整表、指定行列、Markdown、TSV 和保留列宽的 PNG，核对成功提示与挖空遮挡 |
 | [代码与数学公式](./notes/code-and-math.md) | 核对原码含答案提示，复制 LaTeX、Markdown、公式图片和含公式的段落 |
 | [Mermaid 图集](./notes/mermaid-gallery.md) | 缩放、平移、展开，复制图片和源码，下载 SVG 或 PNG，查看错误提示 |
