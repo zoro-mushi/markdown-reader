@@ -59,6 +59,7 @@ const model = {
   roots: [],
   hiddenFiles: [],
   canShutdown: false,
+  editors: [],
   current: null,
   preferences: { mode: 'light', accent: 'blue', fontSize: 18 },
   loading: false,
@@ -166,7 +167,8 @@ const iconPaths = {
   chevron: ['M6 9l6 6 6-6'],
   folderClosed: ['M3.5 5.5h6l2 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1.5 1.5 0 0 1 1.5-1.5Z'],
   folderOpen: ['M3 7.5h6l2 2h9.4a1 1 0 0 1 .96 1.29l-2.2 7.2H3.4a1.4 1.4 0 0 1-1.34-1.82L3 7.5Z'],
-  file: ['M6 3.5h8l4 4v13H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z', 'M14 3.5v4h4']
+  file: ['M6 3.5h8l4 4v13H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z', 'M14 3.5v4h4'],
+  edit: ['M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z']
 };
 function svgIcon(name, className = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1515,8 +1517,10 @@ async function boot() {
       roots: data.roots,
       hiddenFiles: data.hiddenFiles || [],
       canShutdown: Boolean(data.canShutdown),
+      editors: Array.isArray(data.editors) ? data.editors : [],
       preferences: data.preferences
     });
+    tools.syncEditors();
     $('#sort-menu').querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === model.sortOrder));
     savedPreferences = { ...data.preferences };
     if (recoveryKeys.length) appearanceFailure(new Error('请核对上次离开时的修改。'));

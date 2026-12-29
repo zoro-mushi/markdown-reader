@@ -34,7 +34,7 @@ flowchart LR
 
 | 练习入口 | 试一试 |
 | --- | --- |
-| [文档库管理](./notes/library-management.md) | 查看扫描上限并优先扫描子目录，核对模板周报、连续替换后恢复多组记录和继续中断的清理，悬停文件名，用键盘浏览文件树，添加临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径并在系统中定位 |
+| [文档库管理](./notes/library-management.md) | 查看扫描上限并优先扫描子目录，核对模板周报、连续替换后恢复多组记录和继续中断的清理，悬停文件名，用键盘浏览文件树，添加临时文件夹，展开、折叠和排序，隐藏再恢复文档，复制路径、在系统中定位并调用外部编辑器 |
 | [同名文件](./scenarios/java/introduction.md) · [另一份笔记](./scenarios/python/introduction.md) | 搜索 introduction，靠路径区分 Java 和 Python 两篇笔记 |
 | [阅读外观](./notes/reading-appearance.md) | 预览排版、应用预设、恢复默认，切换明暗、强调色和字号，调整侧栏，检查窄屏抽屉与触屏操作 |
 | [文档统计](./notes/document-statistics.md) | 核对字数、阅读时间、代码行数、图片与标题数量 |

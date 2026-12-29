@@ -28,12 +28,134 @@ export function initReaderTools({
     '#appearance': 'sliders', '.file-search span:last-child': 'search'
   })) $(selector).replaceChildren(svgIcon(icon));
 
+  let preferredEditorId = loadBrowserPreference('moye_external_editor', '', value => value, value => typeof value === 'string');
+  function availableEditors() {
+    return model.editors?.length ? model.editors : [{ id: 'default', label: '系统默认程序' }];
+  }
+  function preferredEditor() {
+    const list = availableEditors();
+    return list.find(item => item.id === preferredEditorId) || list[0];
+  }
+  function editorActionLabel(editor) {
+    return editor.id === 'default' ? '用系统默认程序打开' : `用 ${editor.label} 编辑`;
+  }
+  function currentLineFor(docId) {
+    if (docId !== model.current?.id) return undefined;
+    const heading = headingAt($('#reading-pane').getBoundingClientRect().top + 120);
+    const line = Number(heading?.dataset.line);
+    return Number.isInteger(line) && line > 0 ? line : undefined;
+  }
+  const quickEditorMenu = $('#quick-editor-menu');
+  const quickOpenMenu = $('#quick-open-menu');
+  function closeEditorMenu() {
+    if (quickEditorMenu.hidden) return;
+    quickEditorMenu.hidden = true;
+    quickOpenMenu.setAttribute('aria-expanded', 'false');
+  }
+  function syncEditors() {
+    const list = availableEditors();
+    const pref = preferredEditor();
+    const label = editorActionLabel(pref);
+    const toolbarEdit = $('#toolbar-edit');
+    toolbarEdit.hidden = !model.current;
+    toolbarEdit.disabled = !model.current;
+    toolbarEdit.title = label;
+    toolbarEdit.setAttribute('aria-label', label);
+    toolbarEdit.replaceChildren(svgIcon('edit'));
+
+    const quickBtn = $('#quick-open-editor');
+    quickBtn.disabled = !model.current;
+    quickBtn.title = label;
+    quickBtn.replaceChildren(svgIcon('edit'), label);
+
+    quickOpenMenu.hidden = list.length <= 1;
+    quickOpenMenu.disabled = !model.current;
+    quickOpenMenu.replaceChildren(svgIcon('chevron'));
+
+    quickEditorMenu.replaceChildren();
+    for (const item of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitemradio');
+      btn.setAttribute('aria-checked', String(item.id === pref.id));
+      btn.textContent = (item.id === pref.id ? '✓ ' : '') + editorActionLabel(item);
+      btn.onclick = () => {
+        closeEditorMenu();
+        openExternal(model.current?.id, item.id);
+      };
+      quickEditorMenu.append(btn);
+    }
+
+    const openEditor = $('#open-editor');
+    openEditor.disabled = !model.current;
+    openEditor.replaceChildren(svgIcon('edit'), label);
+
+    const choices = $('#doc-editor-choices');
+    choices.hidden = list.length <= 1;
+    choices.replaceChildren();
+    for (const item of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'editor-choice';
+      btn.setAttribute('aria-pressed', String(item.id === pref.id));
+      btn.textContent = item.label;
+      btn.disabled = !model.current;
+      btn.onclick = async () => {
+        if (await openExternal(model.current?.id, item.id)) dialog.close();
+      };
+      choices.append(btn);
+    }
+  }
+  async function openExternal(docId = model.current?.id, editorId = preferredEditor().id) {
+    if (!docId) return false;
+    const list = availableEditors();
+    const target = list.find(item => item.id === editorId) || list[0];
+    if (preferredEditorId !== target.id) {
+      preferredEditorId = target.id;
+      saveBrowserPreference('moye_external_editor', preferredEditorId);
+      syncEditors();
+    }
+    const line = currentLineFor(docId);
+    try {
+      const result = await api('system/open-document', { id: docId, editor: target.id, ...(line ? { line } : {}) });
+      toast(`已调用 ${result.editor.label} 打开文档`);
+      return true;
+    } catch (error) {
+      toast(error.message);
+      return false;
+    }
+  }
+  quickOpenMenu.onclick = event => {
+    event.stopPropagation();
+    const open = quickEditorMenu.hidden;
+    quickEditorMenu.hidden = !open;
+    quickOpenMenu.setAttribute('aria-expanded', String(open));
+    if (open) quickEditorMenu.firstChild?.focus({ preventScroll: true });
+  };
+  document.addEventListener('click', event => {
+    if (!quickEditorMenu.hidden && !quickEditorMenu.contains(event.target) && !quickOpenMenu.contains(event.target)) {
+      closeEditorMenu();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !quickEditorMenu.hidden && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeEditorMenu();
+      quickOpenMenu.focus({ preventScroll: true });
+    }
+  }, true);
+  $('#toolbar-edit').onclick = $('#quick-open-editor').onclick = () => openExternal(model.current?.id);
+  $('#open-editor').onclick = async () => {
+    if (await openExternal(model.current?.id)) dialog.close();
+  };
+
   function readIds(key) {
     return loadBrowserPreference(key, [], JSON.parse, list => Array.isArray(list) && list.every(id => typeof id === 'string'));
   }
-  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument });
-  const tabs = initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast });
-  initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService });
+  const favorites = initFavorites({ model, svgIcon, toast, api, locate, openDocument, openExternal, preferredEditor });
+  const tabs = initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast, openExternal, preferredEditor });
+  initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen: tabs.reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors });
   $('#recent-docs').onclick = () => favorites.showRecent(readIds('moye_recent'));
   $('#quick-reveal').onclick = () => $('#reveal-file').click();
   $('#quick-copy').onclick = () => copyFeedback($('#quick-copy'), '路径',
@@ -51,10 +173,12 @@ export function initReaderTools({
   }
   function sync(record = false) {
     const doc = model.current;
+    closeEditorMenu();
     for (const button of [focus, $('#doc-menu'), $('#breadcrumb'), $('#locate')]) button.disabled = !doc;
     headings = doc ? [...$('#article').querySelectorAll('h1,h2,h3,h4,h5,h6')] : [];
     $('.document-meta').hidden = $('#file-tools').hidden = !doc;
     favorites.sync();
+    syncEditors();
     if (doc && record) {
       const recent = [doc.id, ...readIds('moye_recent').filter(id => id !== doc.id)].slice(0, 30);
       saveBrowserPreference('moye_recent', JSON.stringify(recent));
@@ -184,5 +308,6 @@ export function initReaderTools({
       $('#focus-time').textContent = remaining ? '约剩 ' + remaining + ' 分钟' : '';
     }
   }
-  return { sync, favorites, startupTab: tabs.startup, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
+  syncEditors();
+  return { sync, syncEditors, favorites, startupTab: tabs.startup, refreshTabs: tabs.refresh, exitFocus, progress, headingAt };
 }

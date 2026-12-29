@@ -74,6 +74,7 @@
         <button id="type-button" title="阅读排版" aria-label="阅读排版"></button>
         <button id="bookmark-button" title="文档书签" aria-label="文档书签"></button>
         <button id="toolbar-star" hidden></button>
+        <button id="toolbar-edit" hidden></button>
         <button id="annotation-button" title="查看标注" aria-label="标注"><span class="btn-text">标注</span><span id="annotation-count" class="toolbar-count" hidden>0</span></button>
         <button id="cloze-button" title="管理挖空" aria-label="挖空"><span class="btn-text">挖空</span><span id="cloze-count" class="toolbar-count" hidden>0</span></button>
         <button id="find-button" title="查找正文（Ctrl+F）" aria-label="查找正文"><span class="btn-text">查找</span></button>
@@ -125,6 +126,11 @@
         <div id="outline-contents"><div id="levels">显示层级<button>一级</button><button>二级</button><button>全部</button></div><nav id="toc"></nav>
         <div id="file-tools" hidden>
           <button id="star-file" aria-pressed="false">收藏文档</button>
+          <div id="file-editor-group" class="editor-split">
+            <button id="quick-open-editor" type="button">用外部编辑器打开</button>
+            <button id="quick-open-menu" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="选择外部编辑器" title="选择外部编辑器" hidden></button>
+          </div>
+          <div id="quick-editor-menu" class="editor-menu" role="menu" hidden></div>
           <button id="quick-reveal">在资源管理器中显示</button>
           <button id="quick-copy">复制文件路径</button>
         </div><div class="reading-progress"><span>阅读进度</span><strong id="progress-label">0%</strong><div class="progress-track"><div id="progress-fill"></div></div></div></div>
@@ -249,6 +255,8 @@
     <p id="doc-path"></p><p id="doc-stats"></p>
     <button id="menu-star">收藏文档</button>
     <button id="menu-locate">定位当前文档</button>
+    <button id="open-editor" type="button">用外部编辑器打开</button>
+    <div id="doc-editor-choices" class="editor-choices" hidden></div>
     <button id="reveal-file">在资源管理器中显示</button>
     <button id="copy-path">复制完整路径</button>
     <button id="copy-relative">复制相对路径</button>

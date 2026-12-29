@@ -1,4 +1,4 @@
-import { canPickFolder, openReaderUrl, pickFolder, revealDocument } from './lib/desktop.js';
+import { canPickFolder, listAvailableEditors, openDocumentInEditor, openReaderUrl, pickFolder, revealDocument } from './lib/desktop.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -66,6 +66,7 @@ export async function createReader({
           finally { picking = false; }
         }
         if (url.pathname === '/api/system/reveal-document') await revealDocument(library, body.id);
+        else if (url.pathname === '/api/system/open-document') return send(res, 200, { ok: true, ...await openDocumentInEditor(library, body) });
         else if (url.pathname === '/api/scan') return send(res, 200, await library.scanRange(body));
         else if (url.pathname === '/api/roots/preview') return send(res, 200, await library.previewRemoval(body.id));
         else if (url.pathname === '/api/history/list') return send(res, 200, library.archived());
@@ -115,6 +116,7 @@ export async function createReader({
           version: pkgVersion,
           canPickFolder,
           canShutdown: Boolean(allowShutdown),
+          editors: listAvailableEditors(),
           preferences: library.state.preferences,
           lastDocument: library.state.lastDocument,
           ...library.snapshot()

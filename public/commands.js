@@ -1,6 +1,6 @@
 import { phoneticKeys } from './pinyin.js';
 const $ = selector => document.querySelector(selector);
-export function initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen, jump, shutdownService }) {
+export function initCommands({ tabs, readIds, model, openDocument, openLibrary, reopen, jump, shutdownService, openExternal, preferredEditor, availableEditors }) {
   const dialog = $('#command-dialog');
   const input = $('#command-query');
   const list = $('#command-list');
@@ -54,6 +54,14 @@ export function initCommands({ tabs, readIds, model, openDocument, openLibrary, 
         () => $('#focus-mode').click(), 'Esc 退出');
       for (const [name, id] of [['标签管理','menu-tabs'], ['查看批注与高亮','annotation-button'],
         ['挖空复习','cloze-button'], ['定位当前文档','locate'], ['打开所在文件夹','reveal-file']]) add(name, () => $('#' + id).click());
+      if (openExternal && preferredEditor && availableEditors) {
+        const pref = preferredEditor();
+        add('在外部编辑器中打开', () => openExternal(), pref.label);
+        for (const item of availableEditors()) {
+          const label = item.id === 'default' ? '用系统默认程序打开' : `用 ${item.label} 编辑`;
+          add(label, () => openExternal(model.current.id, item.id), item.id === 'default' ? '' : item.id);
+        }
+      }
     }
     add('文档库扫描详情', () => $('#scan-open').click());
     add('筛选文档库', () => { if (openLibrary() !== false) $('#file-query').focus(); });

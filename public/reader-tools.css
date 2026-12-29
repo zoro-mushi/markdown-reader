@@ -79,7 +79,7 @@
 @media (max-width: 700px) {
   .toolbar-right { gap: 0 }
   .toolbar-right button { padding-inline: 9px; height: 38px }
-  .toolbar-count, #document-update { display: none }
+  .toolbar-count, #document-update, #toolbar-edit { display: none }
   #find-button { margin: 0 }
   #toggle-library { padding-inline: 6px }
   .toolbar { padding-inline: 6px }
@@ -97,6 +97,16 @@
 .quick-access button:hover, #file-tools button:hover { color: var(--accent); background: var(--accent-soft) }
 #file-tools { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line) }
 #file-tools button { width: 100%; text-align: left }
+#file-editor-group { display: flex; align-items: stretch; gap: 2px }
+#file-editor-group #quick-open-editor { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#file-editor-group #quick-open-menu { width: auto; flex: none; padding: 8px 6px; justify-content: center }
+#file-editor-group #quick-open-menu .ui-icon { width: 14px; height: 14px }
+.editor-menu { margin: 2px 0 6px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); display: flex; flex-direction: column; gap: 2px }
+.editor-menu button { padding: 6px 8px; border-radius: 6px; font-size: 12px }
+.editor-menu button[aria-checked=true] { color: var(--accent); background: var(--accent-soft); font-weight: 600 }
+.editor-choices { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 11px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line) }
+.editor-choice { padding: 4px 10px; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--page); color: var(--muted); cursor: pointer }
+.editor-choice:hover, .editor-choice[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent) }
 #star-file[aria-pressed=true] svg, #menu-star[aria-pressed=true] svg { fill: var(--accent); color: var(--accent) }
 #quick-list button { width: 100%; text-align: left; padding: 10px; overflow-wrap: anywhere }
 #quick-list button:hover { background: var(--accent-soft) }

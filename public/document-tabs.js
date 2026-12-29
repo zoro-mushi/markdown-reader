@@ -1,7 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const key = 'moye_session_tabs';
 
-export function initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast }) {
+export function initTabs({ favorites, locate, model, svgIcon, openDocument, loadBrowserPreference, saveBrowserPreference, toast, openExternal, preferredEditor }) {
   const tabs = $('#doc-tabs');
   const menu = $('#tab-dialog');
   const restore = $('#restore-tabs');
@@ -72,12 +72,15 @@ export function initTabs({ favorites, locate, model, svgIcon, openDocument, load
     actions.replaceChildren();
     const file = model.files.find(item => item.id === id);
     $('#tab-name').textContent = file?.relativePath || '标签管理';
+    const pref = preferredEditor?.();
+    const editorLabel = pref ? (pref.id === 'default' ? '用系统默认程序打开' : `用 ${pref.label} 编辑`) : '在外部编辑器中打开';
     for (const [label, disabled, run] of [
       [pinned.has(id) ? '取消固定' : '固定标签', index < 0, () => {
         if (pinned.has(id)) pinned.delete(id);
         else pinned.add(id);
         refresh(true);
       }],
+      [editorLabel, !file || !openExternal, () => openExternal(file.id)],
       ['复制完整路径', !file, async () => {
         try { await navigator.clipboard.writeText(file.path); toast('已复制完整路径'); }
         catch { toast('复制失败，请检查剪贴板权限'); }

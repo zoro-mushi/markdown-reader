@@ -8,7 +8,7 @@ export function parseFavorites(raw) {
   return new Set(ids);
 }
 
-export function initFavorites({ model, svgIcon, toast, api, locate, openDocument }) {
+export function initFavorites({ model, svgIcon, toast, api, locate, openDocument, openExternal, preferredEditor }) {
   const dialog = $('#quick-dialog');
   const list = $('#quick-list');
   const query = $('#saved-query');
@@ -90,8 +90,11 @@ export function initFavorites({ model, svgIcon, toast, api, locate, openDocument
     menu.className = 'saved-menu';
     button.setAttribute('aria-expanded', 'true');
     button.after(menu);
+    const pref = preferredEditor?.();
+    const editorLabel = pref ? (pref.id === 'default' ? '用系统默认程序打开' : `用 ${pref.label} 编辑`) : '在外部编辑器中打开';
     const actions = [
       ['locate', '定位文档', () => { dialog.close(); locate(file); }],
+      ...(openExternal ? [['edit', editorLabel, () => openExternal(file.id)]] : []),
       ['folderOpen', '打开所在文件夹', () => api('system/reveal-document', { id: file.id })],
       ['copy', '复制路径', item => copyFeedback(item, '路径',
         () => navigator.clipboard.writeText(file.path), toast, '复制失败，请允许剪贴板写入后重试')]
