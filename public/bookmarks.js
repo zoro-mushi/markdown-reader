@@ -448,10 +448,9 @@ export function initBookmarks({ article, pane, model, svgIcon, panel, toast, ope
   window.addEventListener('storage', event => {
     if (!event.key || event.key.startsWith(prefix)) { endReview(); refresh(); }
   });
-  return { indexDocument, refresh, cancelReview, reviewing: () => !!repair, layout(name) {
+  return { indexDocument, refresh, cancelReview, reviewing: () => !!repair, resetView() { all = false; endReview(); }, layout(name) {
     box.hidden = name !== 'bookmarks';
     endReview();
-    all = false;
     refresh();
   } };
 }

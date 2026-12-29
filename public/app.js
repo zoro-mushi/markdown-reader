@@ -1315,8 +1315,7 @@ function closeFind() {
   clearTimeout(findTimer);
   clearMatches();
   if (!$('#search-pane').hidden) {
-    if (innerWidth <= 950) readingPanel.close();
-    else readingPanel.show('toc');
+    readingPanel.closeTransient('results');
   }
   $('#find-bar').hidden = true;
   $('#find-button').focus();

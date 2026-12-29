@@ -1,6 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const labels = { remembered: '记住了', uncertain: '有点模糊', forgotten: '忘记了' };
+const TRANSIENT_PANELS = new Set(['type', 'results']);
 const tabs = { type: '#type-button', bookmarks: '#bookmark-button', results: '#find-results-toggle', toc: '#toc-toggle', annotations: '#annotation-button', clozes: '#cloze-button' };
 const isMistake = record => ['uncertain', 'forgotten'].includes(record.grade);
 
@@ -19,8 +20,32 @@ export function initReadingPanel({
   const tab = () => side.dataset.panel;
   const shown = () => narrow() ? body.classList.contains('toc-mobile') : !body.classList.contains('toc-hidden');
   const mode = () => !model.review.active ? 'browse' : model.review.free ? 'free' : 'order';
-  let active = null, editor = null, category = 'all', frame;
+  let active = null, editor = null, category = 'all', frame, previousPanel = null;
   const hidden = new Set();
+  const scrollMemory = new Map();
+  function scrollTarget(name) {
+    if (name === 'toc') return $('#toc');
+    if (name === 'annotations' || name === 'clozes') return container;
+    if (name === 'bookmarks') return $('#bookmarks-pane .workspace-scroll');
+    if (name === 'results') return $('#search-pane');
+    return null;
+  }
+  function saveScroll(name) {
+    const el = scrollTarget(name);
+    if (el && shown()) scrollMemory.set(name, el.scrollTop);
+  }
+  function restoreScroll(name) {
+    const el = scrollTarget(name);
+    if (el && scrollMemory.has(name)) el.scrollTop = scrollMemory.get(name);
+  }
+  async function confirmSwitchTo(name) {
+    if (name === 'bookmarks' && workspace.hasTypeChanges() && !workspace.saving()) {
+      return confirmInApp('切换到书签后会恢复已保存的排版。', {
+        title: '取消这次试排？', confirmText: '取消试排'
+      });
+    }
+    return true;
+  }
 
   function button(text, click, style = 'annotation-card-action') {
     const node = element('button', style, text);
@@ -129,7 +154,7 @@ export function initReadingPanel({
     if (!model.current || model.review.active || !canLeave()) return;
     hideSelectionToolbar();
     getSelection()?.removeAllRanges();
-    show(kind, record?.id);
+    show(kind, record?.id, { keepFilter: Boolean(record) && shown() && tab() === kind });
     const note = kind === 'annotations';
     const prefix = note ? 'annotation' : 'cloze';
     const form = $('#' + prefix + '-form');
@@ -454,9 +479,19 @@ export function initReadingPanel({
     for (const b of all('[data-panel-tab]')) b.setAttribute('aria-pressed', String(b.dataset.panelTab === name));
     refreshSidebarWidths();
   }
-  function show(name, id = null) {
+  function show(name, id = null, options = {}) {
     if (!canLeave()) return;
     if (!model.current && name !== 'toc') return toast('请先打开一篇文档');
+    const prevTab = tab();
+    const prevShown = shown();
+    if (prevShown) saveScroll(prevTab);
+    if (!options.restoring) {
+      if (TRANSIENT_PANELS.has(name)) {
+        if (!TRANSIENT_PANELS.has(prevTab)) previousPanel = { name: prevTab, shown: prevShown };
+      } else {
+        previousPanel = null;
+      }
+    }
     workspace.cancelReview();
     cancelRepair();
     tools.exitFocus();
@@ -465,35 +500,71 @@ export function initReadingPanel({
     finishEdit();
     const wasReview = model.review.active;
     if (wasReview) resetReview();
-    active = id;
-    if (id) category = filter.value = 'all';
+    if (id) active = id;
+    else if (!TRANSIENT_PANELS.has(name) && !options.restoring && prevTab !== name) active = null;
+    if (id && !options.keepFilter) category = filter.value = 'all';
     body.classList.remove('library-mobile', 'toc-hidden');
     body.classList.toggle('toc-mobile', narrow());
     layout(name);
     if (wasReview) renderReadingDecorations();
     else refresh();
+    if (options.restoring || prevTab !== name) restoreScroll(name);
     if (position) restorePosition(position);
     if (id && narrow()) focusRecord(id, true);
     updateProgress();
   }
-  function close() {
-    if (!canLeave()) return;
+  function hidePanel() {
     workspace.cancelReview();
+    cancelRepair();
+    finishEdit();
     const position = capturePosition();
     const reviewing = model.review.active;
-    reset();
+    if (shown()) saveScroll(tab());
+    if (reviewing) resetReview();
+    settings.hidden = true;
+    $('#mark-options').setAttribute('aria-expanded', 'false');
     body.classList.remove('toc-mobile');
     body.classList.toggle('toc-hidden', !narrow());
-    refreshSidebarWidths();
+    if (tab() === 'type') layout(previousPanel && !TRANSIENT_PANELS.has(previousPanel.name) ? previousPanel.name : 'toc');
+    else refreshSidebarWidths();
     if (reviewing) renderReadingDecorations();
     else refresh();
     if (position) restorePosition(position);
     updateProgress();
   }
+  function closeTransient(name) {
+    if (name && tab() !== name) return false;
+    if (!canLeave()) return false;
+    const target = previousPanel;
+    previousPanel = null;
+    if (target && !TRANSIENT_PANELS.has(target.name) && !model.review.active) {
+      if (target.shown) {
+        show(target.name, null, { restoring: true });
+        return true;
+      }
+      hidePanel();
+      if (tab() !== target.name) layout(target.name);
+      return true;
+    }
+    if (narrow()) hidePanel();
+    else show('toc', null, { restoring: true });
+    return true;
+  }
+  function close() {
+    if (!canLeave()) return;
+    if (TRANSIENT_PANELS.has(tab())) {
+      closeTransient(tab());
+      return;
+    }
+    hidePanel();
+  }
   function reset() {
     cancelRepair();
     finishEdit();
     resetReview();
+    previousPanel = null;
+    scrollMemory.clear();
+    workspace.resetView?.();
     focusRecord(null, false);
     filter.value = category = 'all';
     if (tab() !== 'toc') {
@@ -539,16 +610,17 @@ export function initReadingPanel({
   };
   for (const [name, selector] of Object.entries(tabs)) {
     $(selector).onclick = async () => {
-      if (name === 'bookmarks' && workspace.hasTypeChanges() && !workspace.saving()) {
-        if (!await confirmInApp('切换到书签后会恢复已保存的排版。', {
-          title: '取消这次试排？', confirmText: '取消试排'
-        })) return;
-      }
+      if (!await confirmSwitchTo(name)) return;
       if (shown() && tab() === name && !body.classList.contains('focus-reading')) close();
       else show(name);
     };
   }
-  for (const b of all('[data-panel-tab]')) b.onclick = () => { if (tab() !== b.dataset.panelTab) show(b.dataset.panelTab); };
+  for (const b of all('[data-panel-tab]')) b.onclick = async () => {
+    const name = b.dataset.panelTab;
+    if (tab() === name) return;
+    if (!await confirmSwitchTo(name)) return;
+    show(name);
+  };
   for (const b of all('[data-filter]')) b.onclick = () => { category = b.dataset.filter; refresh(); };
   for (const b of all('#clozes-pane [data-mode]')) b.onclick = () => start(b.dataset.mode);
   filter.onchange = refresh;
@@ -592,5 +664,5 @@ export function initReadingPanel({
     }
   });
   layout('toc');
-  return { show, reset, refresh, save, edit, handleMark, close, canLeave, syncDraft };
+  return { show, reset, refresh, save, edit, handleMark, close, closeTransient, canLeave, syncDraft };
 }

@@ -121,7 +121,8 @@ export function initWorkspace(options) {
   }
   $('#type-reset').onclick = () => preview({ ...presets[0], ...defaultWidth });
   function closeType() {
-    if (innerWidth <= 950) panel().close();
+    if (panel().closeTransient) panel().closeTransient('type');
+    else if (innerWidth <= 950) panel().close();
     else panel().show('toc');
   }
   cancel.onclick = closeType;
@@ -175,7 +176,7 @@ export function initWorkspace(options) {
     status();
   }
   return { layout, syncType, syncSaved, status, indexDocument: bookmarks.indexDocument, refresh: bookmarks.refresh,
-    cancelReview: bookmarks.cancelReview, reviewing: bookmarks.reviewing, recoverLayout,
+    cancelReview: bookmarks.cancelReview, reviewing: bookmarks.reviewing, resetView: bookmarks.resetView, recoverLayout,
     saving: () => !!pending, editingType: () => !!draft,
     hasTypeChanges: () => draft && differs(draft, currentLayout()),
     sourceUpdated() { updated = true; status(); }
